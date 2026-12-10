@@ -21,8 +21,6 @@ struct SummaryScreen: View {
     @State private var roomCommandCenterState = RoomCommandCenterStateMachine()
     @State private var roomStatusHDRPulseGeneration = 0
     @State private var roomStatusHDRPulseEvents: [RoomCell.ID: RoomStatusHDRPulseEvent] = [:]
-    @State private var summaryLiveCells = SummaryLiveCellCollection()
-    @State private var summaryLiveCellRendererReady = false
     @Namespace private var roomZoomNamespace
 
     var body: some View {
@@ -99,12 +97,6 @@ struct SummaryScreen: View {
                 allowsMultiple: allowsMultiple
             )
         }
-        .onChange(of: appSettings.developerLive3DCellsEnabled) { _, isEnabled in
-            if !isEnabled {
-                summaryLiveCells = SummaryLiveCellCollection()
-                summaryLiveCellRendererReady = false
-            }
-        }
         .onReceive(scheduleTimer) { date in
             advanceScheduledRooms(now: date)
         }
@@ -120,13 +112,8 @@ struct SummaryScreen: View {
         workSession.unlockWorkdayForEditing()
     }
 
-    @ViewBuilder
     private var summaryScrollViewport: some View {
-        if appSettings.developerLive3DCellsEnabled {
-            liveSummaryScrollViewport
-        } else {
-            standardSummaryScrollView
-        }
+        standardSummaryScrollView
     }
 
     private var standardSummaryScrollView: some View {
@@ -138,37 +125,6 @@ struct SummaryScreen: View {
 #if DEBUG
         .debugSummaryScrollProbe(performanceTelemetry)
 #endif
-    }
-
-    private var liveSummaryScrollViewport: some View {
-        GeometryReader { viewportProxy in
-            ZStack {
-                if !isSettingsPresented {
-                    SummaryLiveCellViewport(
-                        collection: summaryLiveCells,
-                        vipHDREnabled: appSettings.developerVIPHDREnabled,
-                        onRendererAvailabilityChange: { isAvailable in
-                            summaryLiveCellRendererReady = isAvailable
-                        }
-                    )
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-
-                standardSummaryScrollView
-                    .environment(
-                        \.experimentalLive3DCellsRendererReady,
-                        summaryLiveCellRendererReady
-                    )
-            }
-            .coordinateSpace(name: SummaryLiveCellCoordinateSpace.name)
-            .clipped()
-            .onPreferenceChange(SummaryLiveCellPreferenceKey.self) { preferences in
-                summaryLiveCells = SummaryLiveCellCollection(
-                    preferences: preferences,
-                    viewportSize: viewportProxy.size
-                )
-            }
-        }
     }
 
     private func toggleOpen(roomID: RoomCell.ID) {

@@ -44,6 +44,14 @@ extension AppSettingsStore {
         static let developerStatusHDRPulseEnabled = "developerStatusHDRPulseEnabled"
         static let selectedHotelID = "selectedHotelID"
         static let housekeepers = "housekeepers"
+        static let housekeeperCatalogRevision = "housekeeperCatalogRevision"
+        static let removedHousekeeperIDs = "removedHousekeeperIDs"
         static let cartConsumableCatalog = "cartConsumableCatalog"
+        static let workMode = "workMode"
+        static let runnerLanguage = "runnerLanguage"
+        static let runnerSoundEnabled = "runnerSoundEnabled"
+        static let runnerHapticsEnabled = "runnerHapticsEnabled"
+        static let runnerDepthEnabled = "runnerDepthEnabled"
+        static let runnerHDREnabled = "runnerHDREnabled"
     }
 }

@@ -24,27 +24,38 @@ enum HousekeeperPalette: String, CaseIterable, Codable, Identifiable, Sendable {
 }
 
 enum MargaritavilleHousekeeperCatalog {
+    /// Версия встроенного состава из актуального PWA-архива (18 актуальных уборщиц).
+    static let currentRevision = 3
+
+    /// Актуальный состав из архива (график 30–31 окт + 28 нояб):
+    /// старые id сохранены, чтобы существующие назначения тележек не потерялись.
     static let defaultHousekeepers: [Housekeeper] = [
-        Housekeeper(id: "kerlange", displayName: "Kerlange", palette: .slate),
-        Housekeeper(id: "anazline", displayName: "Ana", palette: .aqua),
-        Housekeeper(id: "bebitha", displayName: "Bebita", palette: .amber),
+        Housekeeper(id: "amenda", displayName: "Amenda", palette: .orchid),
+        Housekeeper(id: "anazline", displayName: "Anazine", palette: .orchid),
         Housekeeper(id: "denise", displayName: "Denise", palette: .coral),
-        Housekeeper(id: "fabiola", displayName: "Fabiola", palette: .orchid),
-        Housekeeper(id: "francia", displayName: "Francia", palette: .sky),
+        Housekeeper(id: "fabiola", displayName: "Fabiola", palette: .coral),
+        Housekeeper(id: "francia", displayName: "Francia", palette: .lime),
         Housekeeper(id: "gurline", displayName: "Gurlene", palette: .mint),
-        Housekeeper(id: "ketty", displayName: "Ketty", palette: .ruby),
-        Housekeeper(id: "luisa", displayName: "Luisa", palette: .violet),
-        Housekeeper(id: "marie", displayName: "Marie", palette: .lime),
-        Housekeeper(id: "marie-pierre", displayName: "Marie Pierre", palette: .slate),
+        Housekeeper(id: "katana", displayName: "Katana", palette: .mint),
+        Housekeeper(id: "kerlange", displayName: "Kerlange", palette: .slate),
+        Housekeeper(id: "ketty", displayName: "Kettia", palette: .aqua),
+        Housekeeper(id: "luisa", displayName: "Luisa", palette: .sky),
+        Housekeeper(id: "manise", displayName: "Manise", palette: .violet),
+        Housekeeper(id: "marie", displayName: "Marie", palette: .ruby),
+        Housekeeper(id: "miguerline", displayName: "Miguerline", palette: .amber),
+        Housekeeper(id: "miolene", displayName: "Miolene", palette: .amber),
         Housekeeper(id: "nadia", displayName: "Nadia", palette: .aqua),
-        Housekeeper(id: "nadia-m-dc", displayName: "Nadia M (DC)", palette: .amber),
-        Housekeeper(id: "nidia", displayName: "Nidia", palette: .coral),
-        Housekeeper(id: "omelene-pm", displayName: "Omelene PM", palette: .orchid),
         Housekeeper(id: "ritza", displayName: "Ritza", palette: .sky),
-        Housekeeper(id: "rosalie", displayName: "Rosaire", palette: .mint),
-        Housekeeper(id: "simone", displayName: "Simone", palette: .ruby),
         Housekeeper(id: "vida", displayName: "Vida", palette: .violet),
         Housekeeper(id: "wonderline", displayName: "Wonderline", palette: .lime)
+    ]
+
+    /// Устаревшие встроенные ID из старых сборок, подлежащие замене при миграции на ревизию 3.
+    static let legacyDefaultIDs: Set<HousekeeperID> = [
+        "kerlange", "anazline", "bebitha", "denise", "fabiola", "francia",
+        "gurline", "ketty", "luisa", "marie", "marie-pierre", "nadia",
+        "nadia-m-dc", "nidia", "omelene-pm", "ritza", "rosalie", "simone",
+        "vida", "wonderline"
     ]
 
     static func housekeeper(id: HousekeeperID?, in housekeepers: [Housekeeper]) -> Housekeeper? {
@@ -72,36 +83,32 @@ enum MargaritavilleHousekeeperCatalog {
     }
 
     static func canonicalHousekeepers(_ housekeepers: [Housekeeper]) -> [Housekeeper] {
-        var canonical = normalizedHousekeepers(housekeepers).map { housekeeper in
-            var next = housekeeper
-            if let displayName = printedSheetDisplayNameByHousekeeperID[next.id] {
-                next.displayName = displayName
-            } else if let displayName = printedSheetDisplayName(for: next.displayName) {
-                next.displayName = displayName
-            }
-            return next
+        let normalized = normalizedHousekeepers(housekeepers)
+        return normalized.isEmpty ? defaultHousekeepers : normalized
+    }
+
+    /// Переход со старого списка на актуальный состав из архива (ревизия 3):
+    /// заменяет старые встроенные имена и удаляет устаревшие; вручную добавленные
+    /// пользовательские сотрудники (не из старого встроенного списка) сохраняются в конце.
+    static func migrateToCurrentRoster(from saved: [Housekeeper]) -> [Housekeeper] {
+        let freshIDs = Set(defaultHousekeepers.map(\.id))
+        let custom = normalizedHousekeepers(saved).filter { housekeeper in
+            !legacyDefaultIDs.contains(housekeeper.id) && !freshIDs.contains(housekeeper.id)
         }
-        guard !canonical.isEmpty else {
-            return defaultHousekeepers
-        }
-        canonical = removingPrintedSheetDuplicates(from: canonical)
-        if !containsHousekeeper(named: "Kerlange", in: canonical),
-           let kerlange = makeHousekeeper(displayName: "Kerlange", existing: canonical) {
-            canonical.insert(kerlange, at: 0)
-        }
-        return canonical.isEmpty ? defaultHousekeepers : canonical
+        return canonicalHousekeepers(defaultHousekeepers + custom)
     }
 
     static func makeHousekeeper(
         displayName: String,
+        palette: HousekeeperPalette? = nil,
         existing: [Housekeeper]
     ) -> Housekeeper? {
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return nil }
         var usedIDs = Set(existing.map(\.id))
         let id = uniqueID(preferredID: stableID(for: name), usedIDs: &usedIDs)
-        let palette = HousekeeperPalette.allCases[existing.count % HousekeeperPalette.allCases.count]
-        return Housekeeper(id: id, displayName: name, palette: palette)
+        let resolvedPalette = palette ?? HousekeeperPalette.allCases[existing.count % HousekeeperPalette.allCases.count]
+        return Housekeeper(id: id, displayName: name, palette: resolvedPalette)
     }
 
     private static func stableID(for displayName: String) -> HousekeeperID {
@@ -133,77 +140,4 @@ enum MargaritavilleHousekeeperCatalog {
         usedIDs.insert(id)
         return id
     }
-
-    private static func removingPrintedSheetDuplicates(from housekeepers: [Housekeeper]) -> [Housekeeper] {
-        var seenKeys: Set<String> = []
-        return housekeepers.filter { housekeeper in
-            seenKeys.insert(printedSheetDuplicateKey(for: housekeeper.displayName)).inserted
-        }
-    }
-
-    private static func printedSheetDuplicateKey(for displayName: String) -> String {
-        let candidates = Set(normalizedCandidates(for: displayName))
-        for group in printedSheetDuplicateTokenGroups where !candidates.isDisjoint(with: group) {
-            return group.sorted().joined(separator: "|")
-        }
-        return candidates.sorted().first ?? normalizedToken(displayName)
-    }
-
-    private static func containsHousekeeper(named name: String, in housekeepers: [Housekeeper]) -> Bool {
-        let candidates = Set(normalizedCandidates(for: name))
-        return housekeepers.contains { housekeeper in
-            let housekeeperCandidates = normalizedCandidates(for: housekeeper.displayName)
-            return housekeeperCandidates.contains { candidates.contains($0) }
-        }
-    }
-
-    private static func printedSheetDisplayName(for displayName: String) -> String? {
-        let key = printedSheetDuplicateKey(for: displayName)
-        return printedSheetDisplayNameByDuplicateKey[key]
-    }
-
-    private static func normalizedCandidates(for displayName: String) -> [String] {
-        let token = normalizedToken(displayName)
-        var candidates: [String] = [token]
-        if token.hasSuffix("pm") {
-            candidates.append(String(token.dropLast(2)))
-        }
-        return candidates.filter { !$0.isEmpty }
-    }
-
-    private static func normalizedToken(_ displayName: String) -> String {
-        displayName
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-            .lowercased()
-            .unicodeScalars
-            .filter { CharacterSet.alphanumerics.contains($0) }
-            .map(String.init)
-            .joined()
-    }
 }
-
-private let printedSheetDuplicateTokenGroups: [Set<String>] = [
-    ["ana", "anazine", "anazline"],
-    ["bebita", "bebitha"],
-    ["gurlene", "gurline"],
-    ["kerlange", "kerlande"],
-    ["milodene", "omelenepm"],
-    ["rosaire", "rosalie", "rosario"]
-]
-
-private let printedSheetDisplayNameByHousekeeperID: [HousekeeperID: String] = [
-    "anazline": "Ana",
-    "bebitha": "Bebita",
-    "gurline": "Gurlene",
-    "omelene-pm": "Omelene PM",
-    "rosalie": "Rosaire"
-]
-
-private let printedSheetDisplayNameByDuplicateKey: [String: String] = [
-    "ana|anazine|anazline": "Ana",
-    "bebita|bebitha": "Bebita",
-    "gurlene|gurline": "Gurlene",
-    "kerlande|kerlange": "Kerlange",
-    "milodene|omelenepm": "Omelene PM",
-    "rosaire|rosalie|rosario": "Rosaire"
-]

@@ -2,38 +2,51 @@ import SwiftUI
 
 struct AppRootView: View {
     @Bindable var workSession: WorkSessionStore
+    @Bindable var runnerStore: RunnerStore
     @Bindable var appSettings: AppSettingsStore
     @Bindable var aiVisualPresetStore: AIVisualPresetStore
     @Bindable var performanceTelemetry: PerformanceTelemetryStore
     let interactionFeedbackService: InteractionFeedbackService
+    let runnerFeedback: RunnerFeedbackEngine
     let activeHotel: HotelProfile
     let onSelectHotel: (HotelProfile) -> Void
     let onRetryWorkSessionLoad: () -> Void
 
     var body: some View {
-        NavigationStack {
-            if !workSession.hasLoadedInitialSnapshot {
-                StartupLoadingScreen()
-            } else if let loadFailure = workSession.loadFailure {
-                WorkSessionLoadFailureScreen(failure: loadFailure, onRetry: onRetryWorkSessionLoad)
-            } else if workSession.selection.workdayLocked {
-                SummaryScreen(
-                    workSession: workSession,
+        Group {
+            if appSettings.workMode == .runner {
+                RunnerScreen(
+                    runnerStore: runnerStore,
                     appSettings: appSettings,
-                    aiVisualPresetStore: aiVisualPresetStore,
-                    performanceTelemetry: performanceTelemetry,
-                    activeHotel: activeHotel,
-                    onSelectHotel: onSelectHotel
+                    workSession: workSession,
+                    feedback: runnerFeedback
                 )
             } else {
-                WorkSetupScreen(
-                    workSession: workSession,
-                    appSettings: appSettings,
-                    aiVisualPresetStore: aiVisualPresetStore,
-                    performanceTelemetry: performanceTelemetry,
-                    activeHotel: activeHotel,
-                    onSelectHotel: onSelectHotel
-                )
+                NavigationStack {
+                    if !workSession.hasLoadedInitialSnapshot {
+                        StartupLoadingScreen()
+                    } else if let loadFailure = workSession.loadFailure {
+                        WorkSessionLoadFailureScreen(failure: loadFailure, onRetry: onRetryWorkSessionLoad)
+                    } else if workSession.selection.workdayLocked {
+                        SummaryScreen(
+                            workSession: workSession,
+                            appSettings: appSettings,
+                            aiVisualPresetStore: aiVisualPresetStore,
+                            performanceTelemetry: performanceTelemetry,
+                            activeHotel: activeHotel,
+                            onSelectHotel: onSelectHotel
+                        )
+                    } else {
+                        WorkSetupScreen(
+                            workSession: workSession,
+                            appSettings: appSettings,
+                            aiVisualPresetStore: aiVisualPresetStore,
+                            performanceTelemetry: performanceTelemetry,
+                            activeHotel: activeHotel,
+                            onSelectHotel: onSelectHotel
+                        )
+                    }
+                }
             }
         }
         .environment(\.appBackgroundMode, appSettings.appBackgroundMode)
@@ -48,10 +61,10 @@ struct AppRootView: View {
         .environment(\.tvStaticNoiseConfiguration, appSettings.tvStaticNoiseConfiguration)
         .environment(\.experimentalCellPhysicsEnabled, appSettings.developerCellPhysicsEnabled)
         .environment(\.experimentalLive3DCellsEnabled, appSettings.developerLive3DCellsEnabled)
-        .environment(\.experimentalCellSpringIntensity, appSettings.developerCellSpringIntensity)
-        .environment(\.experimentalCellSpringSpeed, appSettings.developerCellSpringSpeed)
+        .environment(\.experimentalCellSpringIntensity, 0.72)
+        .environment(\.experimentalCellSpringSpeed, 0.82)
         .environment(\.experimentalVIPJellyEnabled, appSettings.developerVIPJellyEnabled)
-        .environment(\.experimentalVIPJellySpeed, appSettings.developerVIPJellySpeed)
+        .environment(\.experimentalVIPJellySpeed, 0.75)
         .environment(\.experimentalVIPHDREnabled, appSettings.developerVIPHDREnabled)
         .environment(\.experimentalStatusHDRPulseEnabled, appSettings.developerStatusHDRPulseEnabled)
         .environment(\.interactionSoundAssignments, appSettings.interactionSoundAssignments)

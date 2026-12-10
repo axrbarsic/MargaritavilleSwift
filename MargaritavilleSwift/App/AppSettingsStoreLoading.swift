@@ -61,6 +61,24 @@ extension AppSettingsStore {
         let developerVIPHDREnabled = userDefaults.object(forKey: Keys.developerVIPHDREnabled) as? Bool ?? false
         let developerStatusHDRPulseEnabled = userDefaults.object(forKey: Keys.developerStatusHDRPulseEnabled) as? Bool ?? false
         let selectedHotelID = userDefaults.string(forKey: Keys.selectedHotelID)
+        let workMode = userDefaults.string(forKey: Keys.workMode)
+            .flatMap(AppWorkMode.init(rawValue:))
+            ?? .houseman
+        let runnerLanguage = userDefaults.string(forKey: Keys.runnerLanguage)
+            .flatMap(RunnerLanguage.init(rawValue:))
+            ?? .ru
+        let runnerSoundEnabled = userDefaults.object(forKey: Keys.runnerSoundEnabled) as? Bool ?? true
+        let runnerHapticsEnabled = userDefaults.object(forKey: Keys.runnerHapticsEnabled) as? Bool ?? true
+        let runnerDepthEnabled = userDefaults.object(forKey: Keys.runnerDepthEnabled) as? Bool ?? false
+        let runnerHDREnabled = userDefaults.object(forKey: Keys.runnerHDREnabled) as? Bool ?? true
+        let savedRevision = userDefaults.object(forKey: Keys.housekeeperCatalogRevision) as? Int ?? 1
+        let removedHousekeeperIDs: Set<HousekeeperID>
+        if savedRevision < MargaritavilleHousekeeperCatalog.currentRevision {
+            userDefaults.removeObject(forKey: Keys.removedHousekeeperIDs)
+            removedHousekeeperIDs = []
+        } else {
+            removedHousekeeperIDs = Set(userDefaults.stringArray(forKey: Keys.removedHousekeeperIDs) ?? [])
+        }
         let housekeepers = Self.loadHousekeepers(userDefaults: userDefaults)
         let cartConsumableCatalog = Self.loadCartConsumableCatalog(userDefaults: userDefaults)
         return AppSettingsStore(
@@ -102,7 +120,14 @@ extension AppSettingsStore {
             developerVIPHDREnabled: developerVIPHDREnabled,
             developerStatusHDRPulseEnabled: developerStatusHDRPulseEnabled,
             selectedHotelID: selectedHotelID,
+            workMode: workMode,
+            runnerLanguage: runnerLanguage,
+            runnerSoundEnabled: runnerSoundEnabled,
+            runnerHapticsEnabled: runnerHapticsEnabled,
+            runnerDepthEnabled: runnerDepthEnabled,
+            runnerHDREnabled: runnerHDREnabled,
             housekeepers: housekeepers,
+            removedHousekeeperIDs: removedHousekeeperIDs,
             cartConsumableCatalog: cartConsumableCatalog,
             userDefaults: userDefaults
         )
@@ -156,7 +181,14 @@ extension AppSettingsStore {
         guard let data = userDefaults.data(forKey: Keys.housekeepers),
               let decoded = try? JSONDecoder().decode([Housekeeper].self, from: data)
         else {
+            userDefaults.set(MargaritavilleHousekeeperCatalog.currentRevision, forKey: Keys.housekeeperCatalogRevision)
             return MargaritavilleHousekeeperCatalog.defaultHousekeepers
+        }
+        let savedRevision = userDefaults.object(forKey: Keys.housekeeperCatalogRevision) as? Int ?? 1
+        if savedRevision < MargaritavilleHousekeeperCatalog.currentRevision {
+            let migrated = MargaritavilleHousekeeperCatalog.migrateToCurrentRoster(from: decoded)
+            saveHousekeepers(migrated, userDefaults: userDefaults)
+            return migrated
         }
         let canonical = MargaritavilleHousekeeperCatalog.canonicalHousekeepers(decoded)
         return canonical.isEmpty ? MargaritavilleHousekeeperCatalog.defaultHousekeepers : canonical
@@ -167,6 +199,7 @@ extension AppSettingsStore {
             MargaritavilleHousekeeperCatalog.canonicalHousekeepers(housekeepers)
         ) else { return }
         userDefaults.set(data, forKey: Keys.housekeepers)
+        userDefaults.set(MargaritavilleHousekeeperCatalog.currentRevision, forKey: Keys.housekeeperCatalogRevision)
     }
 
     static func loadCartConsumableCatalog(userDefaults: UserDefaults) -> [CartConsumableCatalogItem] {

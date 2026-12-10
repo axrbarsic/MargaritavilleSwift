@@ -319,8 +319,10 @@ func appSettingsPersistsEditableHousekeepers() throws {
 
     #expect(housekeeper.displayName == "Alex")
     #expect(housekeeper.palette == .ruby)
-    #expect(loaded.housekeepers.contains { $0.displayName == "Ketty" })
-    #expect(loaded.housekeepers.contains { $0.displayName == "Omelene PM" })
+    #expect(loaded.housekeepers.contains { $0.displayName == "Kettia" })
+    #expect(loaded.housekeepers.contains { $0.displayName == "Anazine" })
+    #expect(loaded.housekeepers.contains { $0.displayName == "Katana" })
+    #expect(loaded.housekeepers.contains { $0.displayName == "Manise" })
 }
 
 @Test

@@ -163,33 +163,8 @@ struct RoomCellView: View {
         )
     }
 
-    @ViewBuilder
     private var tileBodyDecoration: some View {
-        switch SummaryLiveCellOverlayContract.bodyMode(
-            isEnabled: experimentalLive3DCellsEnabled,
-            rendererAvailable: experimentalLive3DCellsRendererReady
-        ) {
-        case .swiftUIDecoration:
-            animatedTileDecoration
-        case .metalBody:
-            Color.clear.summaryLiveCellSurface(
-                isEnabled: true,
-                descriptor: liveCellDescriptor
-            )
-        }
-    }
-
-    private var liveCellDescriptor: SummaryLiveCellDescriptor {
-        SummaryLiveCellDescriptor(
-            roomID: room.id,
-            isVIP: room.isVIP,
-            status: room.status,
-            statusPaletteSaturation: statusPaletteSaturation,
-            usesPurpleScheduled: false,
-            cornerRadius: geometry.tileCornerRadius,
-            bottomCornerRadius: isActionMenuExpanded ? 0 : geometry.tileCornerRadius,
-            depth: 18
-        )
+        animatedTileDecoration
     }
 
     @ViewBuilder
@@ -217,6 +192,18 @@ struct RoomCellView: View {
         pulseHeat: CGFloat
     ) -> some View {
         cellFill(vipJellyTime: vipJellyTime, pulseHeat: pulseHeat)
+            .overlay {
+                RoomCell3DDepthOverlay(
+                    isEnabled: experimentalLive3DCellsEnabled,
+                    isVIPJelly: vipJellyActive,
+                    shape: tileShape,
+                    vipJellyTime: vipJellyTime,
+                    vipJellySpeed: experimentalVIPJellySpeed,
+                    vipJellySeed: vipJellySeed,
+                    cornerRadius: geometry.tileCornerRadius,
+                    isMenuExpanded: isActionMenuExpanded
+                )
+            }
             .roomCellStaticClip(enabled: !vipJellyActive, shape: tileShape)
             .vipJellyUnifiedLayer(
                 enabled: vipJellyActive,
@@ -234,7 +221,7 @@ struct RoomCellView: View {
                 isMenuExpanded: isActionMenuExpanded
             )
             .shadow(
-                color: .black.opacity(geometry.tileShadowOpacity),
+                color: .black.opacity(experimentalLive3DCellsEnabled ? max(geometry.tileShadowOpacity, 0.38) : geometry.tileShadowOpacity),
                 radius: 5,
                 x: 0,
                 y: 4

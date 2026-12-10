@@ -13,7 +13,6 @@ struct SettingsScreen: View {
     @State private var selectedCategory: SettingsCategory = .appearance
     @State private var isChangelogPresented = false
     @State private var isResetConfirmationPresented = false
-    @State private var isCellTypographyLabPresented = false
 
     var body: some View {
         ZStack {
@@ -22,6 +21,7 @@ struct SettingsScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
+                    workModeSection
                     SettingsCategorySelector(selectedCategory: $selectedCategory)
                         .onChange(of: selectedCategory) { _, _ in
                             feedback.tap()
@@ -37,13 +37,6 @@ struct SettingsScreen: View {
         .sheet(isPresented: $isChangelogPresented) {
             BuildChangelogScreen()
                 .preferredColorScheme(.dark)
-        }
-        .fullScreenCover(isPresented: $isCellTypographyLabPresented) {
-            CellTypographyLabScreen(
-                geometry: appSettings.roomCellGeometry,
-                gridColumnCount: appSettings.margaritavilleGridColumnCount,
-                statusPaletteSaturation: appSettings.statusPaletteSaturation
-            )
         }
         .confirmationDialog(
             "Сбросить настройки?",
@@ -77,6 +70,31 @@ struct SettingsScreen: View {
         }
     }
 
+    private var workModeSection: some View {
+        SettingsPanel(
+            title: "Режим",
+            subtitle: "Houseman — утренняя работа с номерами. Runner — вечерний список уборщиц, которым готовят тележки на завтра."
+        ) {
+            Picker("Режим", selection: Binding(
+                get: { appSettings.workMode },
+                set: { nextMode in
+                    guard nextMode != appSettings.workMode else { return }
+                    feedback.confirm()
+                    workSession.flushPendingPersistence()
+                    appSettings.workMode = nextMode
+                    if nextMode == .runner {
+                        dismiss()
+                    }
+                }
+            )) {
+                ForEach(AppWorkMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
     @ViewBuilder
     private var selectedCategoryContent: some View {
         switch selectedCategory {
@@ -99,22 +117,21 @@ struct SettingsScreen: View {
                 workSession: workSession,
                 housekeepers: appSettings.housekeepers
             )
-            deepSeekLabSection
             developerSection
         }
     }
 
     private var experimentalSection: some View {
         SettingsPanel(
-            title: "Экспериментальное",
-            subtitle: "Только активные режимы, которые можно реально оценить на основном экране."
+            title: "Эффекты ячеек",
+            subtitle: "Только рабочие визуальные режимы с настроенными параметрами по умолчанию."
         ) {
             Toggle(isOn: $appSettings.developerLive3DCellsEnabled) {
                 SettingsInfoRow(
                     title: "Живые 3D-ячейки",
                     value: appSettings.developerLive3DCellsEnabled ? "Вкл" : "Выкл",
                     systemName: "cube.transparent.fill",
-                    subtitle: "Экспериментальный Metal-рендер тела ячеек. Текст и все действия остаются обычным интерфейсом."
+                    subtitle: "Объёмный 3D-вид обычных и VIP-ячеек."
                 )
             }
             .tint(OceanKeyTheme.accent)
@@ -128,7 +145,7 @@ struct SettingsScreen: View {
                     title: "Живые ячейки",
                     value: appSettings.developerCellPhysicsEnabled ? "Вкл" : "Выкл",
                     systemName: "waveform.path",
-                    subtitle: "Пружинящий отклик ячеек на изменения статуса, задач и VIP."
+                    subtitle: "Упругий отклик ячеек при смене статуса и VIP."
                 )
             }
             .tint(OceanKeyTheme.accent)
@@ -136,42 +153,12 @@ struct SettingsScreen: View {
                 feedback.confirm()
             }
 
-            if appSettings.developerCellPhysicsEnabled {
-                SettingsSliderRow(
-                    title: "Сила пружины",
-                    valueLabel: "\(Int((appSettings.developerCellSpringIntensity * 100).rounded()))%",
-                    systemName: "arrow.up.and.down.and.arrow.left.and.right",
-                    range: 0...1,
-                    defaultValue: 0.72,
-                    value: $appSettings.developerCellSpringIntensity
-                )
-                SettingsSliderRow(
-                    title: "Скорость пружины",
-                    valueLabel: "\(String(format: "%.2f", appSettings.developerCellSpringSpeed))x",
-                    systemName: "speedometer",
-                    range: 0.2...1.6,
-                    defaultValue: 0.82,
-                    value: $appSettings.developerCellSpringSpeed
-                )
-            }
-
-            Button(action: openCellTypographyLab) {
-                SettingsInfoRow(
-                    title: "Типографика ячеек",
-                    value: "Стенд",
-                    systemName: "textformat.size",
-                    subtitle: "Живой preview production-ячеек с отдельными настройками номера и времени."
-                )
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("settings.experimental.cellTypographyLab")
-
             Toggle(isOn: $appSettings.developerVIPJellyEnabled) {
                 SettingsInfoRow(
                     title: "VIP-желе",
                     value: appSettings.developerVIPJellyEnabled ? "Вкл" : "Выкл",
                     systemName: "water.waves",
-                    subtitle: "Живая форма VIP-ячейки: двигается сам контур, а не внутренняя линия."
+                    subtitle: "Живая волнистая форма VIP-ячеек."
                 )
             }
             .tint(OceanKeyTheme.accent)
@@ -179,23 +166,12 @@ struct SettingsScreen: View {
                 feedback.confirm()
             }
 
-            if appSettings.developerVIPJellyEnabled {
-                SettingsSliderRow(
-                    title: "Скорость желе",
-                    valueLabel: "\(String(format: "%.2f", appSettings.developerVIPJellySpeed))x",
-                    systemName: "speedometer",
-                    range: 0.2...2.5,
-                    defaultValue: 0.75,
-                    value: $appSettings.developerVIPJellySpeed
-                )
-            }
-
             Toggle(isOn: $appSettings.developerVIPHDREnabled) {
                 SettingsInfoRow(
                     title: "VIP HDR-свет",
                     value: appSettings.developerVIPHDREnabled ? "Вкл" : "Выкл",
                     systemName: "sun.max.fill",
-                    subtitle: "VIP-ячейка просит EDR/HDR headroom и светится отдельно от общей яркости интерфейса."
+                    subtitle: "Повышенная OLED HDR-яркость VIP-ячеек."
                 )
             }
             .tint(OceanKeyTheme.accent)
@@ -208,7 +184,7 @@ struct SettingsScreen: View {
                     title: "HDR-всплеск статуса",
                     value: appSettings.developerStatusHDRPulseEnabled ? "Вкл" : "Выкл",
                     systemName: "bolt.fill",
-                    subtitle: "После смены статуса ячейка разгорается и две секунды плавно остывает из максимальной HDR-яркости нового цвета."
+                    subtitle: "HDR-вспышка и плавное остывание после смены статуса."
                 )
             }
             .tint(OceanKeyTheme.accent)
@@ -218,18 +194,10 @@ struct SettingsScreen: View {
         }
     }
 
-    private var deepSeekLabSection: some View {
-        DeepSeekLabSection(
-            presetStore: aiVisualPresetStore,
-            appSettings: appSettings,
-            modelTier: $appSettings.deepSeekModelTier
-        )
-    }
-
     private var developerSection: some View {
         SettingsPanel(
-            title: "Разработчик",
-            subtitle: "Только служебный build changelog. Остальная диагностика не смешивается с настройками."
+            title: "О сборке",
+            subtitle: "История изменений установленных версий."
         ) {
             Button(action: openChangelog) {
                 SettingsInfoRow(
@@ -354,11 +322,6 @@ struct SettingsScreen: View {
     private func openChangelog() {
         feedback.tap()
         isChangelogPresented = true
-    }
-
-    private func openCellTypographyLab() {
-        feedback.tap()
-        isCellTypographyLabPresented = true
     }
 
     private func confirmResetSettings() {

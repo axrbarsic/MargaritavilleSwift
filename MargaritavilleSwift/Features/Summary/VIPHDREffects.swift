@@ -277,23 +277,29 @@ enum RoomHDRRuntime {
     static let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearDisplayP3)
         ?? CGColorSpaceCreateDeviceRGB()
 
+    static func screenMaxHeadroom() -> CGFloat {
+        min(max(UIScreen.main.potentialEDRHeadroom, 2.5), 8.0)
+    }
+
     static func targetHeadroom(intensity: CGFloat) -> CGFloat {
-        let baseHeadroom = min(max(UIScreen.main.potentialEDRHeadroom, 1.65), 4.0)
-        return min(baseHeadroom * max(intensity, 1), 8.0)
+        let screenMax = screenMaxHeadroom()
+        let scaled = min(screenMax * max(intensity, 1), 8.0)
+        // Никогда не завышаем headroom выше реального potentialEDRHeadroom экрана,
+        // иначе iOS 26+ тонмэпит буфер вниз и режет пиковую OLED-яркость.
+        return max(min(scaled, screenMax), min(2.2 * max(intensity, 1), screenMax))
     }
 
     static func configure(layer: CALayer, targetHeadroom: CGFloat) {
+        layer.wantsExtendedDynamicRangeContent = true
         if #available(iOS 26.0, *) {
             layer.preferredDynamicRange = .high
-            layer.contentsHeadroom = targetHeadroom
-        } else if #available(iOS 17.0, *) {
-            layer.wantsExtendedDynamicRangeContent = true
+            layer.contentsHeadroom = min(max(targetHeadroom, 1.5), screenMaxHeadroom())
         }
     }
 
     static func configure(context: CGContext, targetHeadroom: CGFloat) {
         if #available(iOS 18.0, *) {
-            _ = context.setEDRTargetHeadroom(Float(targetHeadroom))
+            _ = context.setEDRTargetHeadroom(Float(min(max(targetHeadroom, 1.5), screenMaxHeadroom())))
         }
     }
 
@@ -304,30 +310,56 @@ enum RoomHDRRuntime {
         targetHeadroom: CGFloat,
         seed: Double
     ) {
-        guard let gradient = CGGradient(
+        let boostedHeadroom = min(targetHeadroom * 1.45, 8.0)
+        guard let outerGradient = CGGradient(
             colorsSpace: RoomHDRRuntime.colorSpace,
             colors: [
-                extendedColor(components: components, targetHeadroom: targetHeadroom, alpha: 0.34),
-                extendedColor(components: components, targetHeadroom: targetHeadroom, alpha: 0.10),
+                extendedColor(components: components, targetHeadroom: boostedHeadroom, alpha: 0.62),
+                extendedColor(components: components, targetHeadroom: targetHeadroom, alpha: 0.24),
                 extendedColor(components: components, targetHeadroom: targetHeadroom, alpha: 0)
             ] as CFArray,
-            locations: [0, 0.46, 1]
+            locations: [0, 0.45, 1]
         ) else {
             return
         }
 
-        let x = rect.minX + rect.width * CGFloat(0.30 + 0.08 * sin(seed * .pi * 2))
-        let center = CGPoint(x: x, y: rect.minY + rect.height * 0.22)
+        let x = rect.minX + rect.width * CGFloat(0.32 + 0.10 * sin(seed * .pi * 2))
+        let center = CGPoint(x: x, y: rect.minY + rect.height * 0.24)
         context.saveGState()
         context.setBlendMode(.plusLighter)
         context.drawRadialGradient(
-            gradient,
+            outerGradient,
             startCenter: center,
             startRadius: 0,
             endCenter: center,
-            endRadius: max(rect.width, rect.height) * 0.90,
+            endRadius: max(rect.width, rect.height) * 0.95,
             options: [.drawsAfterEndLocation]
         )
+
+        // Второе «раскалённое» ядро по центру для максимальной OLED-яркости.
+        let coreComponents = (
+            red: min(1, components.red * 0.85 + 0.15),
+            green: min(1, components.green * 0.85 + 0.15),
+            blue: min(1, components.blue * 0.85 + 0.15)
+        )
+        if let coreGradient = CGGradient(
+            colorsSpace: RoomHDRRuntime.colorSpace,
+            colors: [
+                extendedColor(components: coreComponents, targetHeadroom: boostedHeadroom, alpha: 0.48),
+                extendedColor(components: components, targetHeadroom: targetHeadroom, alpha: 0)
+            ] as CFArray,
+            locations: [0, 1]
+        ) {
+            let midCenter = CGPoint(x: rect.midX, y: rect.midY)
+            context.drawRadialGradient(
+                coreGradient,
+                startCenter: midCenter,
+                startRadius: 0,
+                endCenter: midCenter,
+                endRadius: max(rect.width, rect.height) * 0.58,
+                options: [.drawsAfterEndLocation]
+            )
+        }
         context.restoreGState()
     }
 
@@ -336,16 +368,29 @@ enum RoomHDRRuntime {
         targetHeadroom: CGFloat,
         alpha: CGFloat
     ) -> CGColor {
-        let maximum = max(components.red, components.green, components.blue, 0.001)
+        // Честная линеаризация sRGB → Linear Display P3, чтобы неоновые цвета
+        // оставались предельно сочными и не выбеливались в пастель.
+        let linR = linearize(components.red)
+        let linG = linearize(components.green)
+        let linB = linearize(components.blue)
+        let maximum = max(linR, linG, linB, 0.001)
         let scale = targetHeadroom / maximum
         return CGColor(
             colorSpace: colorSpace,
             components: [
-                components.red * scale,
-                components.green * scale,
-                components.blue * scale,
+                linR * scale,
+                linG * scale,
+                linB * scale,
                 alpha
             ]
         ) ?? UIColor.white.withAlphaComponent(alpha).cgColor
+    }
+
+    private static func linearize(_ component: CGFloat) -> CGFloat {
+        let c = min(max(component, 0), 1)
+        if c <= 0.04045 {
+            return c / 12.92
+        }
+        return pow((c + 0.055) / 1.055, 2.4)
     }
 }

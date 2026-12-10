@@ -38,6 +38,11 @@ extension AppSettingsStore {
         developerVIPHDREnabled = false
         developerStatusHDRPulseEnabled = false
         selectedHotelID = nil
+        runnerSoundEnabled = true
+        runnerHapticsEnabled = true
+        runnerDepthEnabled = false
+        runnerHDREnabled = true
+        removedHousekeeperIDs = []
         housekeepers = MargaritavilleHousekeeperCatalog.defaultHousekeepers
         cartConsumableCatalog = CartConsumableCatalog.defaultCatalog
     }

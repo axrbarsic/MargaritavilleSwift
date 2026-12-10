@@ -303,10 +303,17 @@ func margaritavilleCatalogPreservesRealRoomLists() {
 func margaritavilleHousekeeperCatalogIncludesNamesFromSheets() {
     let names = Set(MargaritavilleHousekeeperCatalog.defaultHousekeepers.map(\.displayName))
 
-    #expect(names.contains("Ketty"))
-    #expect(names.contains("Rosaire"))
-    #expect(names.contains("Nadia M (DC)"))
-    #expect(names.contains("Omelene PM"))
+    #expect(names.count == 18)
+    #expect(names.contains("Amenda"))
+    #expect(names.contains("Anazine"))
+    #expect(names.contains("Kettia"))
+    #expect(names.contains("Miguerline"))
+    #expect(names.contains("Miolene"))
+    #expect(names.contains("Katana"))
+    #expect(names.contains("Manise"))
+    #expect(!names.contains("Omelene PM"))
+    #expect(!names.contains("Rosaire"))
+    #expect(!names.contains("Nadia M (DC)"))
     #expect(!names.contains("Lauren FLOOR"))
     #expect(!names.contains("Judson/Alex"))
 }

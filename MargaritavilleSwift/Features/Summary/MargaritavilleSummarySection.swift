@@ -251,32 +251,8 @@ struct MargaritavilleRoomTile: View {
         .matchedGeometryEffect(id: room.id, in: zoomNamespace)
     }
 
-    @ViewBuilder
     private var tileBodyDecoration: some View {
-        switch SummaryLiveCellOverlayContract.bodyMode(
-            isEnabled: experimentalLive3DCellsEnabled,
-            rendererAvailable: experimentalLive3DCellsRendererReady
-        ) {
-        case .swiftUIDecoration:
-            animatedTileDecoration
-        case .metalBody:
-            Color.clear.summaryLiveCellSurface(
-                isEnabled: !isZoomed,
-                descriptor: liveCellDescriptor
-            )
-        }
-    }
-
-    private var liveCellDescriptor: SummaryLiveCellDescriptor {
-        SummaryLiveCellDescriptor(
-            roomID: room.id,
-            isVIP: room.isVIP,
-            status: room.status(in: .simpleCycle),
-            statusPaletteSaturation: statusPaletteSaturation,
-            usesPurpleScheduled: false,
-            cornerRadius: tileCornerRadius,
-            depth: 15
-        )
+        animatedTileDecoration
     }
 
     @ViewBuilder
@@ -303,33 +279,64 @@ struct MargaritavilleRoomTile: View {
         vipJellyTime: TimeInterval?,
         pulseHeat: CGFloat
     ) -> some View {
-        fill(vipJellyTime: vipJellyTime, pulseHeat: pulseHeat)
-            .roomCellStaticClip(enabled: !vipJellyActive, shape: tileShape)
-            .vipJellyUnifiedLayer(
-                enabled: vipJellyActive,
-                time: vipJellyTime,
-                speed: experimentalVIPJellySpeed,
-                seed: vipJellySeed,
-                cornerRadius: tileCornerRadius
-            )
-            .vipJellyShapeMask(
-                enabled: vipJellyActive,
-                time: vipJellyTime,
-                speed: experimentalVIPJellySpeed,
-                seed: vipJellySeed,
+        let baseColor = OceanKeyTheme.fill(
+            for: room.status(in: .simpleCycle),
+            saturation: statusPaletteSaturation,
+            usesPurpleScheduled: false
+        )
+        return ZStack {
+            RoomCell3DShadowLayer(
+                isEnabled: experimentalLive3DCellsEnabled,
+                isVIPJelly: vipJellyActive,
+                baseColor: baseColor,
+                shape: tileShape,
+                vipJellyTime: vipJellyTime,
+                vipJellySpeed: experimentalVIPJellySpeed,
+                vipJellySeed: vipJellySeed,
                 cornerRadius: tileCornerRadius,
                 isMenuExpanded: false
             )
-            .scaleEffect(
-                x: 1 + 0.10 * experimentalCellSpringIntensity
-                    * pulseRubberAmount(pulseHeat),
-                y: 1 + 0.10 * experimentalCellSpringIntensity
-                    * pulseRubberAmount(pulseHeat)
-            )
-            .offset(
-                y: -7.5 * experimentalCellSpringIntensity
-                    * pulseRubberAmount(pulseHeat)
-            )
+
+            fill(vipJellyTime: vipJellyTime, pulseHeat: pulseHeat)
+                .overlay {
+                    RoomCell3DDepthOverlay(
+                        isEnabled: experimentalLive3DCellsEnabled,
+                        isVIPJelly: vipJellyActive,
+                        shape: tileShape,
+                        vipJellyTime: vipJellyTime,
+                        vipJellySpeed: experimentalVIPJellySpeed,
+                        vipJellySeed: vipJellySeed,
+                        cornerRadius: tileCornerRadius,
+                        isMenuExpanded: false
+                    )
+                }
+                .roomCellStaticClip(enabled: !vipJellyActive, shape: tileShape)
+                .vipJellyShapeMask(
+                    enabled: vipJellyActive,
+                    time: vipJellyTime,
+                    speed: experimentalVIPJellySpeed,
+                    seed: vipJellySeed,
+                    cornerRadius: tileCornerRadius,
+                    isMenuExpanded: false
+                )
+        }
+        .vipJellyUnifiedLayer(
+            enabled: vipJellyActive,
+            time: vipJellyTime,
+            speed: experimentalVIPJellySpeed,
+            seed: vipJellySeed,
+            cornerRadius: tileCornerRadius
+        )
+        .scaleEffect(
+            x: 1 + 0.10 * experimentalCellSpringIntensity
+                * pulseRubberAmount(pulseHeat),
+            y: 1 + 0.10 * experimentalCellSpringIntensity
+                * pulseRubberAmount(pulseHeat)
+        )
+        .offset(
+            y: -7.5 * experimentalCellSpringIntensity
+                * pulseRubberAmount(pulseHeat)
+        )
     }
 
     private func zoomRoom() {

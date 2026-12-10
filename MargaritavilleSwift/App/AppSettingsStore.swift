@@ -40,6 +40,42 @@ final class AppSettingsStore {
         }
     }
 
+    var workMode: AppWorkMode {
+        didSet {
+            userDefaults.set(workMode.rawValue, forKey: Keys.workMode)
+        }
+    }
+
+    var runnerLanguage: RunnerLanguage {
+        didSet {
+            userDefaults.set(runnerLanguage.rawValue, forKey: Keys.runnerLanguage)
+        }
+    }
+
+    var runnerSoundEnabled: Bool {
+        didSet {
+            userDefaults.set(runnerSoundEnabled, forKey: Keys.runnerSoundEnabled)
+        }
+    }
+
+    var runnerHapticsEnabled: Bool {
+        didSet {
+            userDefaults.set(runnerHapticsEnabled, forKey: Keys.runnerHapticsEnabled)
+        }
+    }
+
+    var runnerDepthEnabled: Bool {
+        didSet {
+            userDefaults.set(runnerDepthEnabled, forKey: Keys.runnerDepthEnabled)
+        }
+    }
+
+    var runnerHDREnabled: Bool {
+        didSet {
+            userDefaults.set(runnerHDREnabled, forKey: Keys.runnerHDREnabled)
+        }
+    }
+
     var appBackgroundMode: AppBackgroundMode {
         didSet {
             userDefaults.set(appBackgroundMode.rawValue, forKey: Keys.appBackgroundMode)
@@ -136,6 +172,12 @@ final class AppSettingsStore {
     var housekeepers: [Housekeeper] {
         didSet {
             Self.saveHousekeepers(housekeepers, userDefaults: userDefaults)
+        }
+    }
+
+    var removedHousekeeperIDs: Set<HousekeeperID> {
+        didSet {
+            userDefaults.set(Array(removedHousekeeperIDs).sorted(), forKey: Keys.removedHousekeeperIDs)
         }
     }
 
@@ -380,7 +422,14 @@ final class AppSettingsStore {
         developerVIPHDREnabled: Bool = false,
         developerStatusHDRPulseEnabled: Bool = false,
         selectedHotelID: String? = nil,
+        workMode: AppWorkMode = .houseman,
+        runnerLanguage: RunnerLanguage = .ru,
+        runnerSoundEnabled: Bool = true,
+        runnerHapticsEnabled: Bool = true,
+        runnerDepthEnabled: Bool = false,
+        runnerHDREnabled: Bool = true,
         housekeepers: [Housekeeper] = MargaritavilleHousekeeperCatalog.defaultHousekeepers,
+        removedHousekeeperIDs: Set<HousekeeperID> = [],
         cartConsumableCatalog: [CartConsumableCatalogItem] = CartConsumableCatalog.defaultCatalog,
         userDefaults: UserDefaults = .standard
     ) {
@@ -422,7 +471,14 @@ final class AppSettingsStore {
         self.developerVIPHDREnabled = developerVIPHDREnabled
         self.developerStatusHDRPulseEnabled = developerStatusHDRPulseEnabled
         self.selectedHotelID = selectedHotelID
+        self.workMode = workMode
+        self.runnerLanguage = runnerLanguage
+        self.runnerSoundEnabled = runnerSoundEnabled
+        self.runnerHapticsEnabled = runnerHapticsEnabled
+        self.runnerDepthEnabled = runnerDepthEnabled
+        self.runnerHDREnabled = runnerHDREnabled
         self.housekeepers = MargaritavilleHousekeeperCatalog.canonicalHousekeepers(housekeepers)
+        self.removedHousekeeperIDs = removedHousekeeperIDs
         self.cartConsumableCatalog = CartConsumableCatalog.normalizedCatalog(cartConsumableCatalog)
         self.userDefaults = userDefaults
         AppSurfaceTransparency.apply(transparentSurfacesEnabled)

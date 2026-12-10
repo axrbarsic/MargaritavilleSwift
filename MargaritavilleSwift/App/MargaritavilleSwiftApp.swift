@@ -11,6 +11,7 @@ struct MargaritavilleSwiftApp: App {
     private let debugKeepAwake = DebugKeepAwakeController()
 #endif
     @State private var workSession: WorkSessionStore
+    @State private var runnerStore: RunnerStore
     @State private var appSettings: AppSettingsStore
     @State private var activeHotel: HotelProfile
     @State private var workSessionRepository: SwiftDataWorkSessionRepository
@@ -20,6 +21,7 @@ struct MargaritavilleSwiftApp: App {
     @State private var didRequestWorkSessionLoad = false
     @State private var didRequestAppleSyncStatus = false
     private let interactionFeedback = InteractionFeedbackService()
+    private let runnerFeedback = RunnerFeedbackEngine()
     private let scheduleNotifications = LocalScheduleNotificationService()
 
     init() {
@@ -36,6 +38,7 @@ struct MargaritavilleSwiftApp: App {
             hotelProfile: bootProfile,
             repository: repository
         ))
+        _runnerStore = State(initialValue: RunnerStore())
         _appSettings = State(initialValue: settings)
         _activeHotel = State(initialValue: bootProfile)
         _aiVisualPresetStore = State(initialValue: Self.makeAIVisualPresetStore())
@@ -71,10 +74,12 @@ struct MargaritavilleSwiftApp: App {
         WindowGroup {
             AppRootView(
                 workSession: workSession,
+                runnerStore: runnerStore,
                 appSettings: appSettings,
                 aiVisualPresetStore: aiVisualPresetStore,
                 performanceTelemetry: performanceTelemetry,
                 interactionFeedbackService: interactionFeedback,
+                runnerFeedback: runnerFeedback,
                 activeHotel: activeHotel,
                 onSelectHotel: selectHotel,
                 onRetryWorkSessionLoad: { selectHotel(activeHotel) }

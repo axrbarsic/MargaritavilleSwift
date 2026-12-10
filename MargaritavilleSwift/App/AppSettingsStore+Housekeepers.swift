@@ -6,11 +6,13 @@ extension AppSettingsStore {
     }
 
     @discardableResult
-    func addHousekeeper(named displayName: String) -> Housekeeper? {
+    func addHousekeeper(named displayName: String, palette: HousekeeperPalette? = nil) -> Housekeeper? {
         guard let housekeeper = MargaritavilleHousekeeperCatalog.makeHousekeeper(
             displayName: displayName,
+            palette: palette,
             existing: housekeepers
         ) else { return nil }
+        removedHousekeeperIDs.remove(housekeeper.id)
         housekeepers.append(housekeeper)
         housekeepers = MargaritavilleHousekeeperCatalog.canonicalHousekeepers(housekeepers)
         return housekeeper
@@ -33,6 +35,7 @@ extension AppSettingsStore {
     }
 
     func removeHousekeeper(id: HousekeeperID) {
+        removedHousekeeperIDs.insert(id)
         housekeepers.removeAll { $0.id == id }
         if housekeepers.isEmpty {
             housekeepers = MargaritavilleHousekeeperCatalog.defaultHousekeepers
