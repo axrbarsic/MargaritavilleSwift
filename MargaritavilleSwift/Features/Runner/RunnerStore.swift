@@ -4,13 +4,59 @@ import Observation
 @Observable
 @MainActor
 final class RunnerStore {
-    private(set) var snapshot: RunnerListSnapshot
-    private(set) var storageWriteFailed = false
+    private(set) var snapshot = RunnerListSnapshot.empty
+    private(set) var storageReadFailed = false
+    private(set) var isLoading = false
+    private(set) var latestWrite: StorageWriteReceipt?
+    var storageWriteFailed: Bool { latestWrite?.error != nil }
+
     @ObservationIgnored private let storage: RunnerListStorage
+    @ObservationIgnored private let queue = DispatchQueue(
+        label: "\(AppIdentity.bundleIdentifier).runner-storage", qos: .userInitiated
+    )
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
 
     init(storage: RunnerListStorage = RunnerListStorage()) {
         self.storage = storage
-        self.snapshot = storage.load()
+        startLoad()
+    }
+
+    private var canModify: Bool { !isLoading && !storageReadFailed }
+
+    private func startLoad() {
+        guard !isLoading else { return }
+        isLoading = true
+        loadTask = Task { @MainActor [weak self, storage, queue] in
+            let result: Result<RunnerListSnapshot, Error> = await withCheckedContinuation { continuation in
+                queue.async {
+                    continuation.resume(returning: Result { try storage.load() })
+                }
+            }
+            guard let self else { return }
+            switch result {
+            case .success(let loaded):
+                snapshot = loaded
+                storageReadFailed = false
+            case .failure:
+                // Preserve the unreadable file and never infer an empty shift.
+                storageReadFailed = true
+            }
+            isLoading = false
+            loadTask = nil
+        }
+    }
+
+    func waitForLoading() async {
+        await loadTask?.value
+    }
+
+    func retryStorage() {
+        guard !isLoading else { return }
+        if storageReadFailed {
+            startLoad()
+        } else if storageWriteFailed {
+            persist()
+        }
     }
 
     func visibleRows(using directory: [Housekeeper], locale: Locale) -> [RunnerVisibleRow] {
@@ -19,7 +65,7 @@ final class RunnerStore {
 
     @discardableResult
     func toggleDone(id: HousekeeperID) -> Bool? {
-        guard let result = RunnerListEngine.togglingDone(id: id, in: snapshot) else {
+        guard canModify, let result = RunnerListEngine.togglingDone(id: id, in: snapshot) else {
             return nil
         }
         snapshot = result.snapshot
@@ -28,7 +74,7 @@ final class RunnerStore {
     }
 
     func applyNewList(selectedIDs: Set<HousekeeperID>, directory: [Housekeeper], locale: Locale, now: Date = Date()) {
-        guard !selectedIDs.isEmpty else { return }
+        guard canModify, !selectedIDs.isEmpty else { return }
         snapshot = RunnerListEngine.applyingNewList(
             selectedIDs: selectedIDs,
             directory: directory,
@@ -39,7 +85,7 @@ final class RunnerStore {
     }
 
     func applyTeam(selectedIDs: Set<HousekeeperID>, directory: [Housekeeper], locale: Locale, now: Date = Date()) {
-        guard !selectedIDs.isEmpty else { return }
+        guard canModify, !selectedIDs.isEmpty else { return }
         snapshot = RunnerListEngine.applyingTeam(
             selectedIDs: selectedIDs,
             to: snapshot,
@@ -52,7 +98,7 @@ final class RunnerStore {
 
     @discardableResult
     func reorder(from sourceIndex: Int, to destinationIndex: Int, directory: [Housekeeper], locale: Locale) -> Bool {
-        guard let next = RunnerListEngine.reordering(
+        guard canModify, let next = RunnerListEngine.reordering(
             from: sourceIndex,
             to: destinationIndex,
             in: snapshot,
@@ -67,6 +113,7 @@ final class RunnerStore {
     }
 
     func sortAlphabetically(directory: [Housekeeper], locale: Locale) {
+        guard canModify else { return }
         snapshot = RunnerListEngine.sortingAlphabetically(
             snapshot,
             directory: directory,
@@ -76,6 +123,9 @@ final class RunnerStore {
     }
 
     private func persist() {
-        storageWriteFailed = !storage.save(snapshot)
+        guard canModify else { return }
+        latestWrite = StorageWriteReceipt.enqueue(on: queue) { [storage, snapshot] in
+            try storage.save(snapshot)
+        }
     }
 }

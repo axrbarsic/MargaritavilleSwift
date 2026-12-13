@@ -179,6 +179,8 @@ struct RunnerPickerSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(housekeeper.displayName)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .overlay(alignment: .bottom) {
             Rectangle()
                 .fill(Color.white.opacity(0.06))

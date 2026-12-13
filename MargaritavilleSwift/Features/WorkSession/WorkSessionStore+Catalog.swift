@@ -9,6 +9,7 @@ extension WorkSessionStore {
     func addCatalogRoom(_ rawRoom: String) -> RoomCatalogEditResult {
         guard hotelProfile.id == HotelProfile.margaritaville.id else { return .unsupportedHotel }
         guard let roomID = RoomCatalog.normalizeRoomID(rawRoom),
+              RoomCatalog.isValidNewRoomID(roomID),
               let territory = RoomCatalog.inferredTerritory(for: roomID, in: hotelProfile)
         else {
             return .invalidRoom

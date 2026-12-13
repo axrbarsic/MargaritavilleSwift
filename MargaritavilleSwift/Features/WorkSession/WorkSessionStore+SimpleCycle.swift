@@ -81,11 +81,11 @@ extension WorkSessionStore {
             room.opened = false
             room.openedUpdatedAt = changedAt
             room.completedTasks = []
-            room.strippedUpdatedAt = nil
-            room.linenUpdatedAt = nil
-            room.balconyUpdatedAt = nil
+            room.strippedUpdatedAt = changedAt
+            room.linenUpdatedAt = changedAt
+            room.balconyUpdatedAt = changedAt
             room.scheduledTime = nil
-            room.scheduledUpdatedAt = nil
+            room.scheduledUpdatedAt = changedAt
             room.markStatusChangedIfNeeded(
                 from: previousStatus,
                 workflowKind: HotelWorkflowKind.simpleCycle,

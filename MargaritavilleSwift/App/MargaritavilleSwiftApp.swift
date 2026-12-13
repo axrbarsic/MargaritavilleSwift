@@ -1,8 +1,6 @@
 import CloudKit
 import SwiftUI
-#if DEBUG
 import UIKit
-#endif
 
 @main
 struct MargaritavilleSwiftApp: App {
@@ -23,6 +21,7 @@ struct MargaritavilleSwiftApp: App {
     private let interactionFeedback = InteractionFeedbackService()
     private let runnerFeedback = RunnerFeedbackEngine()
     private let scheduleNotifications = LocalScheduleNotificationService()
+    private let saveLease = BackgroundSaveLease()
 
     init() {
         CameraEffectMigration.migrate()
@@ -85,7 +84,11 @@ struct MargaritavilleSwiftApp: App {
                 onRetryWorkSessionLoad: { selectHotel(activeHotel) }
             )
                 .environment(\.appleSyncStatus, appleSyncStatus)
+                .roomScheduleNotifications(for: workSession)
                 .environment(\.scheduleNotifications, .live(scheduleNotifications))
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    WorkSessionSaveWarning(workSession: workSession)
+                }
                 .onAppear {
 #if DEBUG
                     debugKeepAwake.update(
@@ -111,8 +114,12 @@ struct MargaritavilleSwiftApp: App {
                         reason: "scenePhase:\(phase)"
                     )
 #endif
-                    guard phase != .active else { return }
-                    workSession.flushPendingPersistence()
+                    if phase == .active {
+                        saveLease.end()
+                    } else {
+                        workSession.flushPendingPersistence()
+                        saveLease.protect([workSession.latestWrite, runnerStore.latestWrite])
+                    }
                 }
 #if DEBUG
                 .onReceive(
@@ -128,7 +135,10 @@ struct MargaritavilleSwiftApp: App {
 
     @MainActor
     private func selectHotel(_ hotelProfile: HotelProfile) {
-        guard hotelProfile.id == HotelProfile.margaritaville.id else { return }
+        // The single-hotel app only recreates a failed bootstrap. Never replace
+        // a healthy store with a new writer while older writes may be in flight.
+        guard hotelProfile.id == HotelProfile.margaritaville.id,
+              workSession.loadFailure != nil else { return }
         let repository = SwiftDataWorkSessionRepository(
             hotelID: hotelProfile.id,
             syncMode: AppleSyncConfiguration.defaultSyncMode
@@ -153,7 +163,10 @@ struct MargaritavilleSwiftApp: App {
     private func loadWorkSessionIfNeeded() async {
         guard !didRequestWorkSessionLoad else { return }
         didRequestWorkSessionLoad = true
-        switch await WorkSessionStore.loadSnapshot(repository: workSessionRepository) {
+        let repository = workSessionRepository
+        let result = await WorkSessionStore.loadSnapshot(repository: repository)
+        guard repository === workSessionRepository else { return }
+        switch result {
         case .success(let snapshot):
             if let snapshot {
                 workSession.apply(snapshot: snapshot)
@@ -174,5 +187,76 @@ struct MargaritavilleSwiftApp: App {
             status.accountStatus = await AppleCloudAccountProbe.status(containerIdentifier: containerIdentifier)
         }
         appleSyncStatus = status
+    }
+}
+
+private struct WorkSessionSaveWarning: View {
+    let workSession: WorkSessionStore
+
+    var body: some View {
+        if workSession.latestWrite?.error != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Смена не сохранена на устройстве")
+                    .font(.headline)
+                Text("Не закрывай приложение. Проверь свободное место и повтори сохранение.")
+                    .font(.subheadline)
+                Button("Повторить сохранение") {
+                    workSession.retryPersistenceIfNeeded()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+            .background(.regularMaterial)
+        }
+    }
+}
+
+/// One bounded iOS background assertion for both stores. Never block the main
+/// queue or cancel a real disk write just because the OS withdraws extra time.
+@MainActor
+private final class BackgroundSaveLease {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+    private var timeout: Task<Void, Never>?
+    private var pending = Set<ObjectIdentifier>()
+    private var generation = 0
+
+    func protect(_ writes: [StorageWriteReceipt?]) {
+        let outstanding = writes.compactMap { $0 }.filter { $0.isPending }
+        guard !outstanding.isEmpty else { return }
+        if identifier == .invalid {
+            generation += 1
+            let token = generation
+            identifier = UIApplication.shared.beginBackgroundTask(withName: "Save local shift") { [weak self] in
+                guard let self, self.generation == token else { return }
+                self.end()
+            }
+            guard identifier != .invalid else { return }
+            timeout = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(12)) } catch { return }
+                guard let self, self.generation == token else { return }
+                self.end()
+            }
+        }
+        let token = generation
+        for receipt in outstanding {
+            let key = ObjectIdentifier(receipt)
+            guard pending.insert(key).inserted else { continue }
+            receipt.whenFinished { [weak self] _ in
+                guard let self, self.generation == token else { return }
+                self.pending.remove(key)
+                if self.pending.isEmpty { self.end() }
+            }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        let completed = identifier
+        identifier = .invalid
+        timeout?.cancel()
+        timeout = nil
+        pending.removeAll()
+        UIApplication.shared.endBackgroundTask(completed)
     }
 }

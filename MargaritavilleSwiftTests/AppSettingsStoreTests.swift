@@ -475,6 +475,30 @@ func appSettingsResetRestoresDefaultsAndPersistsThem() {
 }
 
 @Test
+func displayResetPreservesActiveHotelStaffExclusionsAndConsumables() throws {
+    let suiteName = "AppSettingsStoreTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suiteName))
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    let settings = AppSettingsStore.load(userDefaults: defaults)
+    settings.selectedHotelID = HotelProfile.margaritaville.id
+    let removed = try #require(settings.housekeepers.first)
+    settings.removeHousekeeper(id: removed.id)
+    _ = try #require(settings.addHousekeeper(named: "Test Crew Member", palette: .mint))
+    _ = try #require(settings.addCartConsumableCatalogItem(named: "Test consumable"))
+    let staff = settings.housekeepers
+    let consumables = settings.cartConsumableCatalog
+
+    settings.resetToDefaults()
+    let reloaded = AppSettingsStore.load(userDefaults: defaults)
+    for store in [settings, reloaded] {
+        #expect(store.selectedHotelID == HotelProfile.margaritaville.id)
+        #expect(store.housekeepers == staff)
+        #expect(store.removedHousekeeperIDs.contains(removed.id))
+        #expect(store.cartConsumableCatalog == consumables)
+    }
+}
+
+@Test
 func appSettingsMigratesVIPJellyOnForExistingDevicesOnce() {
     let suiteName = "AppSettingsStoreTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName)!

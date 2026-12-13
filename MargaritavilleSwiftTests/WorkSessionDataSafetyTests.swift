@@ -90,7 +90,8 @@ private final class RecordingWorkSessionRepository: WorkSessionRepository, @unch
 
     func loadSnapshot() throws -> WorkSessionSnapshot? { nil }
 
-    func save(snapshot: WorkSessionSnapshot) {
+    func save(snapshot: WorkSessionSnapshot) -> StorageWriteReceipt {
         savedSnapshots.append(snapshot)
+        return .completed()
     }
 }

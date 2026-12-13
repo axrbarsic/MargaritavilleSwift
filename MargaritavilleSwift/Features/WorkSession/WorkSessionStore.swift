@@ -5,7 +5,11 @@ import Observation
 final class WorkSessionStore {
     @ObservationIgnored let repository: WorkSessionRepository?
     @ObservationIgnored let hotelProfile: HotelProfile
-    @ObservationIgnored var lastPersistenceError: Error?
+    var latestWrite: StorageWriteReceipt?
+    @MainActor var lastPersistenceError: Error? {
+        if let loadFailure { return loadFailure }
+        return latestWrite?.error
+    }
     @ObservationIgnored var pendingPersistenceWorkItem: DispatchWorkItem?
 
     var carts: [CartSection]
@@ -109,6 +113,7 @@ final class WorkSessionStore {
             } else {
                 room.opened = true
                 room.scheduledTime = nil
+                room.scheduledUpdatedAt = changedAt
             }
             room.openedUpdatedAt = changedAt
             room.timeline = room.timeline.updatedForTransition(
@@ -197,7 +202,7 @@ final class WorkSessionStore {
 
     @discardableResult
     func advanceScheduledRooms(now: Date = Date()) -> [RoomCell.ID] {
-        var openedRoomIDs: [RoomCell.ID] = []
+        var openings: [(id: RoomCell.ID, dueAt: Date)] = []
         var didMutate = false
         for cartIndex in carts.indices {
             for roomIndex in carts[cartIndex].rooms.indices {
@@ -222,30 +227,32 @@ final class WorkSessionStore {
                 room.openedUpdatedAt = now
                 room.scheduledTime = nil
                 room.scheduledUpdatedAt = now
-                room.timeline.openedAt = room.timeline.openedAt ?? now
+                // Store when the transition was due, not when iOS resumed us.
+                // Field write timestamps above still record actual mutation time.
+                room.timeline.openedAt = room.timeline.openedAt ?? scheduledTime
                 room.markStatusChangedIfNeeded(
                     from: previousStatus,
                     workflowKind: hotelProfile.workflowKind,
-                    changedAt: now
+                    changedAt: scheduledTime
                 )
                 carts[cartIndex].rooms[roomIndex] = room
-                openedRoomIDs.append(room.id)
+                openings.append((room.id, scheduledTime))
                 didMutate = true
             }
         }
 
         if didMutate {
-            for roomID in openedRoomIDs {
+            for (roomID, dueAt) in openings.sorted(by: { $0.dueAt < $1.dueAt }) {
                 appendHistory(
                     kind: .scheduledRoomAutoOpened,
                     title: "\(roomID): открыта по времени",
                     roomID: roomID,
-                    happenedAt: now
+                    happenedAt: dueAt
                 )
             }
             persist()
         }
-        return openedRoomIDs
+        return openings.map(\.id)
     }
 
     func room(id roomId: RoomCell.ID) -> RoomCell? {

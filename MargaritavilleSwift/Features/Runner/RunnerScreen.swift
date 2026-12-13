@@ -25,6 +25,7 @@ struct RunnerScreen: View {
     @State private var counterHDRPulse: RunnerHDRPulseEvent?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     private var strings: RunnerStrings {
         RunnerStrings(language: appSettings.runnerLanguage)
@@ -63,35 +64,45 @@ struct RunnerScreen: View {
                     isSettingsPresented = true
                 }
 
-                if runnerStore.storageWriteFailed {
-                    storageWarningBanner
-                }
-
-                contentArea
-
-                RunnerBottomBarView(
-                    hasRows: !rows.isEmpty,
-                    isManualOrder: runnerStore.snapshot.manualOrder,
-                    isVividPalette: appSettings.vividStatusPaletteEnabled,
-                    isHDREnabled: appSettings.runnerHDREnabled,
-                    strings: strings,
-                    feedback: feedback,
-                    onOpenTeam: {
-                        feedback.fire(.open)
-                        activePicker = .team
-                    },
-                    onSortAlphabetically: {
-                        runnerStore.sortAlphabetically(
-                            directory: appSettings.housekeepers,
-                            locale: strings.language.locale
-                        )
-                        triggerListWave(kind: .listWave)
-                    },
-                    onOpenNewList: {
-                        feedback.fire(.open)
-                        activePicker = .newList
+                if runnerStore.isLoading {
+                    ProgressView()
+                        .controlSize(.large)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if runnerStore.storageReadFailed {
+                    ScrollView {
+                        storageWarningBanner(strings.readWarning)
                     }
-                )
+                } else {
+                    if runnerStore.storageWriteFailed {
+                        storageWarningBanner(strings.storageWarning)
+                    }
+
+                    contentArea
+
+                    RunnerBottomBarView(
+                        hasRows: !rows.isEmpty,
+                        isManualOrder: runnerStore.snapshot.manualOrder,
+                        isVividPalette: appSettings.vividStatusPaletteEnabled,
+                        isHDREnabled: appSettings.runnerHDREnabled,
+                        strings: strings,
+                        feedback: feedback,
+                        onOpenTeam: {
+                            feedback.fire(.open)
+                            activePicker = .team
+                        },
+                        onSortAlphabetically: {
+                            runnerStore.sortAlphabetically(
+                                directory: appSettings.housekeepers,
+                                locale: strings.language.locale
+                            )
+                            triggerListWave(kind: .listWave)
+                        },
+                        onOpenNewList: {
+                            feedback.fire(.open)
+                            activePicker = .newList
+                        }
+                    )
+                }
             }
         }
         .onAppear {
@@ -103,6 +114,9 @@ struct RunnerScreen: View {
         }
         .onDisappear {
             dragState = nil
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { dragState = nil }
         }
         .onChange(of: appSettings.runnerHDREnabled) { _, enabled in
             if !enabled {
@@ -168,17 +182,24 @@ struct RunnerScreen: View {
         }
     }
 
-    private var storageWarningBanner: some View {
-        Text(strings.storageWarning)
-            .font(.system(size: 13, weight: .bold, design: .rounded))
-            .foregroundStyle(Color(hex: 0xFFE3DC))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(red: 120.0 / 255.0, green: 40.0 / 255.0, blue: 30.0 / 255.0).opacity(0.90))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
+    private func storageWarningBanner(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Button(action: { runnerStore.retryStorage() }) {
+                Label(strings.retry, systemImage: "arrow.clockwise")
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+        }
+        .foregroundStyle(.white)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(hex: 0x78281E), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
     }
 
     private var contentArea: some View {
@@ -212,6 +233,9 @@ struct RunnerScreen: View {
                                     feedback: feedback,
                                     onToggleReady: {
                                         handleToggleReady(id: row.id)
+                                    },
+                                    onMove: { step in
+                                        moveRow(id: row.id, by: step, scrollProxy: scrollProxy)
                                     },
                                     onDragChanged: { value in
                                         handleDragChanged(row: row, value: value, scrollProxy: scrollProxy)
@@ -248,6 +272,16 @@ struct RunnerScreen: View {
             .scrollDisabled(dragState != nil)
             .scrollIndicators(.hidden)
         }
+    }
+
+    private func moveRow(id: HousekeeperID, by step: Int, scrollProxy: ScrollViewProxy) {
+        let current = rows
+        guard dragState == nil, let source = current.firstIndex(where: { $0.id == id }),
+              current.indices.contains(source + step),
+              runnerStore.reorder(from: source, to: source + step, directory: appSettings.housekeepers, locale: strings.language.locale)
+        else { return }
+        feedback.fire(.drop)
+        scrollProxy.scrollTo(id, anchor: nil)
     }
 
     private func handleToggleReady(id: HousekeeperID) {

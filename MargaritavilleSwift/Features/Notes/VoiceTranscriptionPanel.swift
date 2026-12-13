@@ -4,9 +4,24 @@ struct VoiceTranscriptionPanel: View {
     @Environment(\.interactionFeedback) private var feedback
 
     let title: String
-    @Binding var transcript: String
-    var onCompletion: VoiceTranscriptionServicing.CompletionHandler? = nil
-    @State private var viewModel = VoiceNoteViewModel()
+    let target: VoiceAttachmentTarget
+    let workSession: WorkSessionStore
+    let onSaved: @MainActor () -> Void
+    @State private var viewModel: VoiceNoteViewModel
+    private let delivery = VoiceAttachmentDelivery.shared
+
+    init(
+        title: String,
+        target: VoiceAttachmentTarget,
+        workSession: WorkSessionStore,
+        onSaved: @escaping @MainActor () -> Void = {}
+    ) {
+        self.title = title
+        self.target = target
+        self.workSession = workSession
+        self.onSaved = onSaved
+        _viewModel = State(initialValue: VoiceNoteViewModel(service: VoiceTranscriptionService(destination: target)))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -45,11 +60,20 @@ struct VoiceTranscriptionPanel: View {
             .opacity(viewModel.canToggle ? 1 : 0.68)
 
             if viewModel.isRecording {
-                Text("Говори по-русски. Текст появится после остановки записи.")
+                Text("Запись сохраняется на устройстве. Расшифровка зависит от поддержки русского языка на iPhone.")
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(OceanKeyTheme.secondaryText.opacity(0.74))
             }
+            if let error = delivery.errors[target] {
+                Text(error).font(.footnote).foregroundStyle(OceanKeyTheme.pending)
+            }
+            if let draft = delivery.pending[target]?.first, !viewModel.isRecording {
+                Button("Прикрепить сохранённый черновик") {
+                    delivery.submit(draft, target: target, store: workSession, onSaved: onSaved)
+                }
+            }
         }
+        .task { await delivery.refresh(target) }
         .onDisappear {
             viewModel.cancel()
         }
@@ -61,17 +85,14 @@ struct VoiceTranscriptionPanel: View {
         } else {
             feedback.holdStart()
         }
-        viewModel.toggle(transcript: transcript) { newTranscript in
-            transcript = newTranscript
-        } onCompletion: { result in
-            onCompletion?(result)
+        viewModel.toggle(transcript: "", onTranscript: { _ in }) { [delivery, target, workSession, onSaved] result in
+            delivery.submit(result.audioURL, target: target, store: workSession, onSaved: onSaved)
         }
     }
 }
 
 #Preview {
-    @Previewable @State var text = ""
-    return VoiceTranscriptionPanel(title: "Голосовая заметка", transcript: $text)
+    VoiceTranscriptionPanel(title: "Голосовая заметка", target: .room("303"), workSession: .preview())
         .padding()
         .background(OceanKeyTheme.background)
 }

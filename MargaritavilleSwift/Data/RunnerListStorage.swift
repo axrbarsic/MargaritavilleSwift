@@ -4,45 +4,50 @@ import OSLog
 struct RunnerListStorage: Sendable {
     private static let logger = Logger(subsystem: AppIdentity.loggerSubsystem, category: "RunnerListStorage")
 
-    let fileURL: URL
+    private let customFileURL: URL?
 
     init(fileURL: URL? = nil) {
-        if let fileURL {
-            self.fileURL = fileURL
-        } else {
-            self.fileURL = AppStorageDirectory.applicationSupportSubdirectory()
-                .appendingPathComponent("runner-list.json")
-        }
+        customFileURL = fileURL
     }
 
-    func load() -> RunnerListSnapshot {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            return .empty
-        }
+    private func resolvedURL() throws -> URL {
+        if let customFileURL { return customFileURL }
+        return try AppStorageDirectory.preparedApplicationSupportSubdirectory()
+            .appendingPathComponent("runner-list.json")
+    }
+
+    func load() throws -> RunnerListSnapshot {
+        let url = try resolvedURL()
         do {
-            let data = try Data(contentsOf: fileURL)
+            let data = try Data(contentsOf: url)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .millisecondsSince1970
             let decoded = try decoder.decode(RunnerListSnapshot.self, from: data)
             return RunnerListEngine.sanitize(decoded)
-        } catch {
-            Self.logger.error("Failed to decode runner list, falling back to empty: \(error.localizedDescription, privacy: .public)")
+        } catch CocoaError.fileReadNoSuchFile {
+            // A genuine first launch is not a recovery failure. Do not use
+            // fileExists: it can also return false when access was denied.
             return .empty
+        } catch {
+            Self.logger.error("Runner read failed: \(error.localizedDescription, privacy: .private)")
+            throw error
         }
     }
 
-    func save(_ snapshot: RunnerListSnapshot) -> Bool {
+    func save(_ snapshot: RunnerListSnapshot) throws {
         do {
-            let directory = fileURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let fileURL = try resolvedURL()
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .millisecondsSince1970
             let data = try encoder.encode(RunnerListEngine.sanitize(snapshot))
             try data.write(to: fileURL, options: [.atomic])
-            return true
         } catch {
-            Self.logger.error("Failed to save runner list: \(error.localizedDescription, privacy: .public)")
-            return false
+            Self.logger.error("Runner write failed: \(error.localizedDescription, privacy: .private)")
+            throw error
         }
     }
 }

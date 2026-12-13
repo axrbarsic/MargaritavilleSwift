@@ -13,6 +13,7 @@ struct RunnerRowView: View {
     let strings: RunnerStrings
     let feedback: RunnerFeedbackEngine
     let onToggleReady: () -> Void
+    let onMove: (Int) -> Void
     let onDragChanged: (DragGesture.Value) -> Void
     let onDragEnded: (DragGesture.Value) -> Void
 
@@ -20,6 +21,7 @@ struct RunnerRowView: View {
     @State private var flashPhase = 0
     @State private var touchFeedbackTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     private var needsLiveHDRTimeline: Bool {
         isHDREnabled && (hdrPulseEvent != nil || isDragging)
@@ -71,10 +73,17 @@ struct RunnerRowView: View {
             }
             .opacity(isDepthEnabled ? 1 : 0)
 
-            Text("\(displayNumber)")
-                .font(.system(size: 15, weight: .heavy, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(RunnerTheme.numInk)
+            VStack(spacing: 2) {
+                if differentiateWithoutColor && row.entry.done {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(RunnerTheme.numInk)
+                        .font(.system(size: 16, weight: .bold))
+                }
+                Text("\(displayNumber)")
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(RunnerTheme.numInk)
+            }
         }
         .frame(width: RunnerTheme.numWidth, height: RunnerTheme.rowHeight)
         .clipShape(shape)
@@ -198,7 +207,9 @@ struct RunnerRowView: View {
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(row.housekeeper.displayName), \(row.entry.done ? strings.rowReady : strings.rowTodo)")
+        .accessibilityLabel(row.housekeeper.displayName)
+        .accessibilityValue(row.entry.done ? strings.rowReady : strings.rowTodo)
+        .accessibilityAction(.default, handleBannerCommit)
         .onLongPressGesture(
             minimumDuration: RunnerTheme.holdDuration,
             maximumDistance: RunnerTheme.moveTolerance,
@@ -342,7 +353,18 @@ struct RunnerRowView: View {
             }
         }
         .contentShape(shape)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(strings.dragHandle(name: row.housekeeper.displayName))
+        .accessibilityValue("\(displayNumber)")
+        .accessibilityAction(named: Text(strings.moveUp)) { onMove(-1) }
+        .accessibilityAction(named: Text(strings.moveDown)) { onMove(1) }
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onMove(1)
+            case .decrement: onMove(-1)
+            @unknown default: break
+            }
+        }
         .highPriorityGesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .named("runnerSheet"))
                 .onChanged(onDragChanged)

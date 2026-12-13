@@ -117,25 +117,74 @@ func runnerSanitizeDeduplicatesAndHidesDeletedDirectoryEntries() {
     #expect(visible.map(\.entry.done) == [true, false])
 }
 
+@MainActor
 @Test
-func runnerStorageRoundTripsAndHandlesCorruptJSON() throws {
+func runnerStorageRoundTripsAndHandlesCorruptJSON() async throws {
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("RunnerStorage-\(UUID().uuidString)")
     let fileURL = tempDir.appendingPathComponent("runner-list.json")
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
     let storage = RunnerListStorage(fileURL: fileURL)
-    #expect(storage.load() == .empty)
+    #expect(try storage.load() == .empty)
 
     let snapshot = RunnerListSnapshot(
         entries: [RunnerEntry(id: "denise", done: true), RunnerEntry(id: "marie", done: false)],
         manualOrder: true,
         createdAt: Date(timeIntervalSince1970: 1_793_926_380)
     )
-    #expect(storage.save(snapshot))
-    #expect(storage.load() == snapshot)
+    try storage.save(snapshot)
+    #expect(try storage.load() == snapshot)
 
     try "{broken json".write(to: fileURL, atomically: true, encoding: .utf8)
-    #expect(storage.load() == .empty)
+    #expect(throws: DecodingError.self) { try storage.load() }
+
+    let store = RunnerStore(storage: storage)
+    let directory = MargaritavilleHousekeeperCatalog.defaultHousekeepers
+    let locale = Locale(identifier: "en_US")
+    let original = try Data(contentsOf: fileURL)
+    store.applyNewList(selectedIDs: ["denise"], directory: directory, locale: locale)
+    await store.waitForLoading()
+    #expect(store.storageReadFailed)
+    #expect(!store.isLoading)
+    store.applyNewList(selectedIDs: ["denise"], directory: directory, locale: locale)
+    store.applyTeam(selectedIDs: ["marie"], directory: directory, locale: locale)
+    store.sortAlphabetically(directory: directory, locale: locale)
+    #expect(store.toggleDone(id: "denise") == nil)
+    #expect(!store.reorder(from: 0, to: 1, directory: directory, locale: locale))
+    #expect(store.latestWrite == nil)
+    #expect(try Data(contentsOf: fileURL) == original)
+
+    // Simulate the original becoming readable again (protected data or repair).
+    try storage.save(snapshot)
+    store.retryStorage()
+    await store.waitForLoading()
+    #expect(!store.storageReadFailed)
+    #expect(store.snapshot == snapshot)
+    #expect(store.toggleDone(id: "denise") == false)
+    #expect(store.toggleDone(id: "marie") == true)
+    let receipt = try #require(store.latestWrite)
+    try await receipt.wait()
+    #expect(try storage.load() == store.snapshot)
+
+    // A path temporarily occupied by a directory must not lose the in-memory edit.
+    let backup = tempDir.appendingPathComponent("previous-list.json")
+    try FileManager.default.moveItem(at: fileURL, to: backup)
+    try FileManager.default.createDirectory(at: fileURL, withIntermediateDirectories: false)
+    #expect(store.toggleDone(id: "denise") == true)
+    let failed = try #require(store.latestWrite)
+    do {
+        try await failed.wait()
+        Issue.record("Writing over a directory should fail")
+    } catch {
+        #expect(store.storageWriteFailed)
+    }
+    try FileManager.default.removeItem(at: fileURL)
+    try FileManager.default.moveItem(at: backup, to: fileURL)
+    store.retryStorage()
+    let retry = try #require(store.latestWrite)
+    try await retry.wait()
+    #expect(!store.storageWriteFailed)
+    #expect(try storage.load() == store.snapshot)
 }
 
 @Test

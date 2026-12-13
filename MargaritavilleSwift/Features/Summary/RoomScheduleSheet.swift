@@ -8,6 +8,7 @@ struct RoomScheduleSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.interactionFeedback) private var feedback
     @State private var selection: RoomScheduleSelection
+    @State private var now = Date()
 
     init(
         route: RoomScheduleRoute,
@@ -18,7 +19,7 @@ struct RoomScheduleSheet: View {
         self.onSet = onSet
         self.onClear = onClear
         _selection = State(
-            initialValue: route.initialDate.map { RoomScheduleSelection(date: $0) }
+            initialValue: route.initialDate.map { RoomScheduleSelection(date: $0, roundToQuarter: false) }
                 ?? RoomScheduleSelection.defaultSelection()
         )
     }
@@ -26,13 +27,47 @@ struct RoomScheduleSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
+            DatePicker(
+                dayLabel,
+                selection: $selection.day,
+                in: Calendar.current.startOfDay(for: now)...,
+                displayedComponents: .date
+            )
+            .font(.headline)
             wheelPanel
+            if selection.scheduledDate(after: now) == nil {
+                Text("Выбери будущее время или другую дату.")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
             actionRow
         }
         .padding(18)
         .background(OceanKeyTheme.surface)
-        .presentationDetents([.height(360)])
+        .presentationDetents([.height(450), .large])
+        .task {
+            while !Task.isCancelled {
+                now = Date()
+                do { try await Task.sleep(for: .seconds(10)) } catch { break }
+            }
+        }
         .presentationDragIndicator(.visible)
+    }
+
+    private var dayLabel: String {
+        let calendar = Calendar.current
+        if calendar.isDate(selection.day, inSameDayAs: now) { return "Сегодня" }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+           calendar.isDate(selection.day, inSameDayAs: tomorrow) { return "Завтра" }
+        return "Дата"
+    }
+
+    // Older snapshots may contain minutes that were not aligned to the wheel.
+    private var minuteOptions: [Int] {
+        let minutes = RoomScheduleSelection.minutes
+        guard let initial = route.initialDate else { return minutes }
+        let value = Calendar.current.component(.minute, from: initial)
+        return minutes.contains(value) ? minutes : (minutes + [value]).sorted()
     }
 
     private var header: some View {
@@ -59,7 +94,7 @@ struct RoomScheduleSheet: View {
     private var wheelPanel: some View {
         HStack(spacing: 8) {
             schedulePicker("Час", values: RoomScheduleSelection.hours, selection: $selection.hour) { "\($0)" }
-            schedulePicker("Мин", values: RoomScheduleSelection.minutes, selection: $selection.minute) {
+            schedulePicker("Мин", values: minuteOptions, selection: $selection.minute) {
                 String(format: "%02d", $0)
             }
             periodPicker
@@ -119,6 +154,7 @@ struct RoomScheduleSheet: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
             }
+            .disabled(selection.scheduledDate(after: now) == nil)
             .buttonStyle(.borderedProminent)
             .tint(OceanKeyTheme.scheduled)
             .foregroundStyle(OceanKeyTheme.roomForeground)
@@ -132,8 +168,10 @@ struct RoomScheduleSheet: View {
     }
 
     private func setSchedule() {
+        now = Date()
+        guard let dueAt = selection.scheduledDate(after: now) else { return }
         feedback.confirm()
-        onSet(route.roomID, selection.dateToday())
+        onSet(route.roomID, dueAt)
         dismiss()
     }
 }

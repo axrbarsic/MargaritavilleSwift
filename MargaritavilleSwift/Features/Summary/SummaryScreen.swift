@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 struct SummaryScreen: View {
@@ -15,6 +16,8 @@ struct SummaryScreen: View {
     @State private var roomDetailsRoute: RoomDetailsRoute?
     @State private var cartDetailsRoute: CartDetailsRoute?
     @State private var scheduleRoute: RoomScheduleRoute?
+    @State private var notificationIssue: String?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isSettingsPresented = false
     @State private var activeSimpleCycleStatusFilter: RoomStatus?
     @State private var zoomedRoomID: RoomCell.ID?
@@ -88,8 +91,17 @@ struct SummaryScreen: View {
             )
                 .preferredColorScheme(.dark)
         }
-        .onAppear {
-            advanceScheduledRooms()
+        .onAppear { advanceScheduledRooms() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { advanceScheduledRooms() }
+        }
+        .alert("Напоминание", isPresented: Binding(
+            get: { notificationIssue != nil },
+            set: { if !$0 { notificationIssue = nil } }
+        )) {
+            Button("ОК") { notificationIssue = nil }
+        } message: {
+            Text(notificationIssue ?? "")
         }
         .onChange(of: appSettings.summaryActionMenuAllowsMultiple) { _, allowsMultiple in
             expandedActionMenuRoomIDs = SummaryActionMenuExpansion.normalized(
@@ -129,12 +141,8 @@ struct SummaryScreen: View {
 
     private func toggleOpen(roomID: RoomCell.ID) {
         let previousStatus = statusForSound(roomID: roomID)
-        let hadSchedule = workSession.room(id: roomID)?.scheduledTime != nil
         workSession.toggleOpen(roomId: roomID)
         handleRoomStatusChange(roomID: roomID, previousStatus: previousStatus)
-        if hadSchedule, workSession.room(id: roomID)?.scheduledTime == nil {
-            scheduleNotifications.cancelRoom(roomID)
-        }
     }
 
     @ViewBuilder
@@ -200,7 +208,7 @@ struct SummaryScreen: View {
         MargaritavilleSummaryRoomGrouping.housekeeperSections(
             carts: workSession.carts,
             selection: workSession.selection,
-            hotelProfile: workSession.hotelProfile,
+            hotelProfile: workSession.effectiveHotelProfile,
             statusFilter: activeSimpleCycleStatusFilter
         )
     }
@@ -265,14 +273,15 @@ struct SummaryScreen: View {
     }
 
     private func setSchedule(roomID: RoomCell.ID, dueAt: Date) {
+        guard dueAt > Date(), workSession.room(id: roomID) != nil else { return }
         let previousStatus = statusForSound(roomID: roomID)
         workSession.setSchedule(dueAt, roomId: roomID)
         expandedActionMenuRoomIDs.remove(roomID)
-        if dueAt <= Date() {
-            advanceScheduledRooms()
-        } else {
-            handleRoomStatusChange(roomID: roomID, previousStatus: previousStatus)
-            scheduleNotifications.scheduleRoom(roomID, dueAt)
+        handleRoomStatusChange(roomID: roomID, previousStatus: previousStatus)
+        if let times = workSession.notificationSchedule, times[roomID] == dueAt {
+            scheduleNotifications.synchronize(times, .init(roomID: roomID, dueAt: dueAt) { message in
+                notificationIssue = message
+            })
         }
         completeChildFlowAfterMutation(roomID: roomID)
     }
@@ -282,7 +291,6 @@ struct SummaryScreen: View {
         workSession.setSchedule(nil, roomId: roomID)
         expandedActionMenuRoomIDs.remove(roomID)
         handleRoomStatusChange(roomID: roomID, previousStatus: previousStatus)
-        scheduleNotifications.cancelRoom(roomID)
         completeChildFlowAfterMutation(roomID: roomID)
     }
 
@@ -303,7 +311,6 @@ struct SummaryScreen: View {
     private func selectCommandCenterStatus(_ status: RoomStatus, roomID: RoomCell.ID) {
         guard roomCommandCenterState.begin(.status(status)) else { return }
         let previousStatus = statusForSound(roomID: roomID)
-        let hadSchedule = workSession.room(id: roomID)?.scheduledTime != nil
 
         switch status {
         case .pending:
@@ -320,9 +327,6 @@ struct SummaryScreen: View {
         }
 
         handleRoomStatusChange(roomID: roomID, previousStatus: previousStatus)
-        if hadSchedule, workSession.room(id: roomID)?.scheduledTime == nil {
-            scheduleNotifications.cancelRoom(roomID)
-        }
         finishAtomicCommand(succeeded: statusForSound(roomID: roomID) == status)
     }
 
@@ -362,7 +366,6 @@ struct SummaryScreen: View {
         let openedRoomIDs = workSession.advanceScheduledRooms(now: now)
         for roomID in openedRoomIDs {
             handleRoomStatusChange(roomID: roomID, previousStatus: .scheduled)
-            scheduleNotifications.cancelRoom(roomID)
         }
     }
 

@@ -5,11 +5,18 @@ struct TestWorkAssignmentSummary: Equatable, Sendable {
     let roomCount: Int
 }
 
+/// A disposable value, with no repository, active shift, or notification hooks.
+struct TestWorkAssignmentPreview: Identifiable, Sendable {
+    let id = UUID()
+    let summary: TestWorkAssignmentSummary
+    let selection: WorkSessionSelectionState
+    let carts: [CartSection]
+}
+
 enum TestWorkAssignmentGenerator {
     static func makeSelection<R: RandomNumberGenerator>(
         territories: [Territory],
         housekeeperIDs: [HousekeeperID],
-        preservingLockFrom current: WorkSessionSelectionState,
         changedAt: Date,
         using generator: inout R
     ) -> (selection: WorkSessionSelectionState, summary: TestWorkAssignmentSummary)? {
@@ -28,14 +35,13 @@ enum TestWorkAssignmentGenerator {
             roomBuckets[index % activeHousekeepers.count].insert(room)
         }
 
-        let territoryByRoom = Dictionary(
-            uniqueKeysWithValues: territories.flatMap { territory in
-                territory.rooms.map { ($0, territory) }
+        var territoryByRoom: [RoomID: Territory] = [:]
+        for territory in territories {
+            for room in territory.rooms {
+                guard territoryByRoom.updateValue(territory, forKey: room) == nil else { return nil }
             }
-        )
+        }
         var selection = WorkSessionSelectionState()
-        selection.workdayLocked = current.workdayLocked
-        selection.workdayLockUpdatedAt = current.workdayLockUpdatedAt
 
         for (index, housekeeperID) in activeHousekeepers.enumerated() {
             let cartNumber = WorkSessionSelectionRules.cartRange.lowerBound + index

@@ -24,6 +24,18 @@ struct SummaryHeader: View {
     @State private var zeroScreenReturnFeedbackStarted = false
 
     var body: some View {
+        VStack(spacing: 6) {
+            navigationRow
+            if !statusChips.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(statusChips) { chip in statusChipButton(chip) }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private var navigationRow: some View {
         GeometryReader { proxy in
             HStack(spacing: 8) {
                 headerIconButton(
@@ -85,7 +97,12 @@ struct SummaryHeader: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityHint("")
+        .accessibilityAction(.default, action)
+        .accessibilityActions {
+            if let returnToZeroScreen {
+                Button("Вернуться на стартовый экран", action: returnToZeroScreen)
+            }
+        }
         .simultaneousGesture(zeroScreenReturnGesture(headerWidth: headerWidth))
     }
 
@@ -135,30 +152,25 @@ struct SummaryHeader: View {
         onOpenSelection()
     }
 
-    @ViewBuilder
     private var centerStats: some View {
-        HStack(spacing: statusChips.isEmpty ? 12 : 7) {
-            progressCount("\(counts.total)", color: OceanKeyTheme.pending)
-            progressCount("\(counts.completed)", color: OceanKeyTheme.ready)
-            progressCount("\(counts.remaining)", color: Color(hex: 0xFF3B30))
-
-            if !statusChips.isEmpty {
-                ForEach(statusChips) { chip in
-                    statusChipButton(chip)
-                }
-            }
+        HStack(spacing: 8) {
+            progressCount("\(counts.total)", title: "Всего комнат", color: OceanKeyTheme.pending)
+            progressCount("\(counts.completed)", title: "Готово", color: OceanKeyTheme.ready)
+            progressCount("\(counts.remaining)", title: "Осталось", color: Color(hex: 0xFF3B30))
         }
         .lineLimit(1)
         .minimumScaleFactor(0.58)
     }
 
-    private func progressCount(_ value: String, color: Color) -> some View {
+    private func progressCount(_ value: String, title: String, color: Color) -> some View {
         Text(value)
-            .font(.system(size: 25, weight: .black, design: .rounded))
+            .font(.system(.title2, design: .rounded, weight: .black))
             .monospacedDigit()
             .foregroundStyle(color)
             .shadow(color: .black.opacity(0.82), radius: 1.4, x: 0, y: 1)
             .frame(minWidth: 26)
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
     }
 
     private func statusChipButton(_ chip: StatusChip) -> some View {
@@ -171,22 +183,33 @@ struct SummaryHeader: View {
             feedback.tap()
             onStatusFilterChanged?(isActive ? nil : chip.status)
         } label: {
-            Text("\(chip.count)")
-                .font(.system(size: 20, weight: .black, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.black)
-                .frame(minWidth: 38, minHeight: 34)
-                .background(fill.opacity(activeStatusFilter == nil || isActive ? 1 : 0.48))
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay {
+            HStack(spacing: 4) {
+                Image(systemName: chip.status.commandSystemName)
+                    .font(.system(size: 14, weight: .bold))
+                Text("\(chip.count)")
+                    .font(.system(.headline, design: .rounded, weight: .black))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .foregroundStyle(.black)
+            .padding(.horizontal, 4)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                if isActive {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(isActive ? .white.opacity(0.9) : .clear, lineWidth: 2)
+                        .strokeBorder(.black, lineWidth: 3)
+                        .padding(2)
                 }
+            }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Фильтр: \(chip.status.commandDescription)")
+        .accessibilityValue("\(chip.count)")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .disabled(onStatusFilterChanged == nil)
     }
-
 }
 
 private struct SummaryZeroScreenReturnMetrics {

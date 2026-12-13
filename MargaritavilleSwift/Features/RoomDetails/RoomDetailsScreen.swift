@@ -7,7 +7,6 @@ struct RoomDetailsScreen: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var draftText = ""
-    @State private var draftVoiceTranscript = ""
     @State private var captureKind: MediaKind?
     @State private var selectedMedia: MediaAttachment?
     @State private var mediaPreviewPlaybackEnabled = true
@@ -30,33 +29,13 @@ struct RoomDetailsScreen: View {
             VStack(spacing: 18) {
                 header
 
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(route.mode.title)
-                        .font(.system(size: 34, weight: .black, design: .rounded))
-                        .foregroundStyle(.white)
-
-                    if let updatedLabel {
-                        RoomDetailsTimestamp(label: "Обновлено: \(updatedLabel)")
-                    }
-
-                    if route.mode == .voice {
-                        multimodalNoteSection
-                    } else if route.mode == .media {
-                        mediaSection
-                    } else {
-                        textEditor(text: $draftText, placeholder: "Текстовая заметка")
+                if route.mode == .text {
+                    detailCard
+                } else {
+                    ScrollView {
+                        detailCard.padding(.bottom, 24)
                     }
                 }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(OceanKeyTheme.surface.opacity(0.84))
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(OceanKeyTheme.accent.opacity(0.22), lineWidth: 1)
-                }
-
-                Spacer()
             }
             .padding(.horizontal, 18)
             .padding(.top, 18)
@@ -68,17 +47,15 @@ struct RoomDetailsScreen: View {
             workSession.updateTextNote(newValue, roomId: route.roomID)
             onSuccessfulMutation()
         }
-        .onChange(of: draftVoiceTranscript) { _, newValue in
-            guard route.mode == .voice else { return }
-            guard newValue != (workSession.room(id: route.roomID)?.voiceTranscript ?? "") else { return }
-            workSession.updateVoiceTranscript(newValue, roomId: route.roomID)
-            onSuccessfulMutation()
-        }
         .fullScreenCover(item: $captureKind) { kind in
             CameraCaptureView(
                 kind: kind,
                 onCapture: saveCapturedMedia,
-                onCancel: { captureKind = nil }
+                onCancel: { captureKind = nil },
+                onFailure: { message in
+                    captureKind = nil
+                    mediaError = message
+                }
             )
             .ignoresSafeArea()
             .occludesAppBackground()
@@ -88,6 +65,34 @@ struct RoomDetailsScreen: View {
         }) { attachment in
             MediaViewerScreen(attachments: visualMediaAttachments, initialAttachment: attachment)
                 .occludesAppBackground()
+        }
+    }
+
+    private var detailCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(route.mode.title)
+                .font(.system(size: 34, weight: .black, design: .rounded))
+                .foregroundStyle(.white)
+
+            if let updatedLabel {
+                RoomDetailsTimestamp(label: "Обновлено: \(updatedLabel)")
+            }
+
+            if route.mode == .voice {
+                multimodalNoteSection
+            } else if route.mode == .media {
+                mediaSection
+            } else {
+                textEditor(text: $draftText, placeholder: "Текстовая заметка")
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OceanKeyTheme.surface.opacity(0.84))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(OceanKeyTheme.accent.opacity(0.22), lineWidth: 1)
         }
     }
 
@@ -116,8 +121,9 @@ struct RoomDetailsScreen: View {
         VStack(spacing: 14) {
             VoiceTranscriptionPanel(
                 title: "Новая голосовая заметка",
-                transcript: $draftVoiceTranscript,
-                onCompletion: saveVoiceResult
+                target: .room(route.roomID),
+                workSession: workSession,
+                onSaved: { onSuccessfulMutation() }
             )
 
             if voiceAttachments.isEmpty {
@@ -226,7 +232,6 @@ struct RoomDetailsScreen: View {
     private func loadDraft() {
         let room = workSession.room(id: route.roomID)
         draftText = room?.textNote ?? ""
-        draftVoiceTranscript = room?.voiceTranscript ?? ""
     }
 
     private var allMediaAttachments: [MediaAttachment] {
@@ -241,39 +246,27 @@ struct RoomDetailsScreen: View {
         allMediaAttachments.filter { $0.kind == .audio }
     }
 
-    private func saveCapturedMedia(_ capturedMedia: CapturedMedia) {
-        do {
-            let attachment = try LocalMediaFileStore().save(capturedMedia: capturedMedia)
-            workSession.addRoomMedia(attachment, roomId: route.roomID)
-            mediaError = nil
-            onSuccessfulMutation()
-        } catch {
-            mediaError = error.localizedDescription
-        }
+    private func saveCapturedMedia(_ attachment: MediaAttachment) {
+        workSession.addRoomMedia(attachment, roomId: route.roomID)
+        workSession.flushPendingPersistence()
+        mediaError = nil
         captureKind = nil
-    }
-
-    private func saveVoiceResult(_ result: VoiceTranscriptionResult) {
-        do {
-            let attachment = try LocalMediaFileStore().saveVoiceAudio(
-                from: result.audioURL,
-                transcript: result.transcript
-            )
-            workSession.addRoomMedia(attachment, roomId: route.roomID)
-            mediaError = nil
-            onSuccessfulMutation()
-        } catch {
-            mediaError = error.localizedDescription
-        }
-        try? FileManager.default.removeItem(at: result.audioURL)
+        onSuccessfulMutation()
     }
 
     private func deleteMediaAttachment(_ attachment: MediaAttachment) {
+        do {
+            try LocalMediaFileStore().delete(attachment)
+        } catch {
+            mediaError = "Не удалось удалить вложение. " + error.localizedDescription
+            return
+        }
         if selectedMedia?.id == attachment.id {
             selectedMedia = nil
         }
-        LocalMediaFileStore().delete(attachment)
         workSession.removeRoomMedia(attachment, roomId: route.roomID)
+        workSession.flushPendingPersistence()
+        mediaError = nil
         onSuccessfulMutation()
     }
 

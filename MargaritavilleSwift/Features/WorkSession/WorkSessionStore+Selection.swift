@@ -1,12 +1,25 @@
 import Foundation
 
 extension WorkSessionStore {
+    /// A profile for room lookups that includes this shift's catalog corrections.
+    var effectiveHotelProfile: HotelProfile {
+        guard !catalogOverrides.isEmpty else { return hotelProfile }
+        return HotelProfile(
+            id: hotelProfile.id,
+            name: hotelProfile.name,
+            catalog: effectiveCatalog,
+            workflowKind: hotelProfile.workflowKind,
+            dayCategoriesEnabled: hotelProfile.dayCategoriesEnabled,
+            summaryLayout: hotelProfile.summaryLayout
+        )
+    }
+
     var selectedCartNumbers: [Int] {
         selection.selectedCartNumbers
     }
 
     func territory(forCart cartNumber: Int) -> Territory? {
-        selection.territory(forCart: cartNumber, hotelProfile: hotelProfile)
+        selection.territory(forCart: cartNumber, hotelProfile: effectiveHotelProfile)
     }
 
     func selectedRooms(forCart cartNumber: Int) -> Set<RoomID> {
@@ -91,6 +104,29 @@ extension WorkSessionStore {
     }
 
     @discardableResult
+    func transferRoom(
+        _ room: RoomID,
+        from source: Int,
+        to destination: Int
+    ) -> WorkSessionSelectionCommandResult {
+        guard hasLoadedInitialSnapshot, loadFailure == nil, !selection.workdayLocked,
+              cart(id: source)?.rooms.contains(where: { $0.id == room }) == true,
+              cart(id: destination) != nil,
+              territory(forCart: source) != nil, territory(forCart: destination) != nil
+        else { return .ignored }
+        let changedAt = Date()
+        let result = selection.transferRoom(room, from: source, to: destination, changedAt: changedAt)
+        // Keep the original carts alive until both sides of the transfer have been applied.
+        reconcileCartsAfterSelectionChange(
+            result,
+            title: "\(room): перенос с тележки \(source) на \(destination)",
+            happenedAt: changedAt,
+            cartID: destination
+        )
+        return result
+    }
+
+    @discardableResult
     func lockWorkday() -> WorkSessionSelectionCommandResult {
         let changedAt = Date()
         let result = selection.lockWorkday(changedAt: changedAt)
@@ -112,38 +148,35 @@ extension WorkSessionStore {
         return result
     }
 
-    @discardableResult
-    func assignAllRoomsForTesting(
-        housekeepers: [Housekeeper]
-    ) -> TestWorkAssignmentSummary? {
+    var canPreviewTestAssignment: Bool {
+        hasLoadedInitialSnapshot && loadFailure == nil && !selection.workdayLocked
+            && carts.isEmpty && selection.cartBindings.isEmpty
+            && selection.cartHousekeeperIDs.isEmpty && !selection.hasSelectedRooms
+    }
+
+    func testAssignmentPreview(housekeepers: [Housekeeper]) -> TestWorkAssignmentPreview? {
+        guard canPreviewTestAssignment else { return nil }
+        let profile = effectiveHotelProfile
         var generator = SystemRandomNumberGenerator()
         let changedAt = Date()
         guard let generated = TestWorkAssignmentGenerator.makeSelection(
-            territories: effectiveCatalog,
+            territories: profile.catalog,
             housekeeperIDs: housekeepers.map(\.id),
-            preservingLockFrom: selection,
             changedAt: changedAt,
             using: &generator
         ) else {
             return nil
         }
 
-        let existingRooms = carts.flatMap(\.rooms)
-        selection = generated.selection
-        carts = WorkSessionBuilder.makeCarts(
-            from: selection,
-            preserving: existingRooms,
-            preservingCartDetailsFrom: carts,
-            hotelProfile: hotelProfile,
-            now: changedAt
+        return TestWorkAssignmentPreview(
+            summary: generated.summary,
+            selection: generated.selection,
+            carts: WorkSessionBuilder.makeCarts(
+                from: generated.selection,
+                hotelProfile: profile,
+                now: changedAt
+            )
         )
-        appendHistory(
-            kind: .selectionChanged,
-            title: "Тест: все номера случайно распределены",
-            happenedAt: changedAt
-        )
-        persist(immediately: true)
-        return generated.summary
     }
 
     static func selectionState(from carts: [CartSection], hotelProfile: HotelProfile = .current) -> WorkSessionSelectionState {
@@ -180,9 +213,26 @@ extension WorkSessionStore {
             from: selection,
             preserving: carts.flatMap(\.rooms),
             preservingCartDetailsFrom: carts,
-            hotelProfile: hotelProfile
+            hotelProfile: effectiveHotelProfile,
+            now: happenedAt
         )
         appendHistory(kind: .selectionChanged, title: title, cartID: cartID, happenedAt: happenedAt)
         persist()
+    }
+}
+
+extension RoomCell {
+    var hasWorkToPreserve: Bool {
+        opened || !completedTasks.isEmpty || isVIP || scheduledTime != nil
+            || dayCategory != nil || dayCategoryTime != nil || textNote != nil
+            || voiceTranscript != nil || mediaAttachments?.isEmpty == false
+            || timeline.openedAt != nil || timeline.completedAt != nil
+    }
+}
+
+extension CartSection {
+    var hasAssignmentsOrWork: Bool {
+        !rooms.isEmpty || note != nil || mediaAttachments?.isEmpty == false
+            || consumables?.contains(where: { $0.quantity != 0 || $0.isCompleted }) == true
     }
 }

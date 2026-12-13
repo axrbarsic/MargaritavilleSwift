@@ -359,3 +359,78 @@ private func makePersistentTestSnapshot() -> WorkSessionSnapshot {
         updatedAt: Date(timeIntervalSince1970: 1_801_018_000)
     )
 }
+
+@MainActor
+@Test
+func queuedSwiftDataWritesAcknowledgeTheLastSnapshotBeforeReopen() async throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("OrderedWrites-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let repository = SwiftDataWorkSessionRepository(
+        hotelID: HotelProfile.margaritaville.id,
+        storeDirectory: directory,
+        legacyRepository: nil
+    )
+    let first = makeMargaritavilleTestSnapshot()
+    var next = first
+    next.carts[0].rooms[0].textNote = "Последнее изменение"
+    next.updatedAt = first.updatedAt.addingTimeInterval(1)
+    let firstWrite = repository.save(snapshot: first)
+    let lastWrite = repository.save(snapshot: next)
+    try await lastWrite.wait()
+    try await firstWrite.wait()
+    #expect(!lastWrite.isPending)
+    #expect(lastWrite.error == nil)
+    let reopened = SwiftDataWorkSessionRepository(
+        hotelID: HotelProfile.margaritaville.id,
+        storeDirectory: directory,
+        legacyRepository: nil
+    )
+    #expect(try reopened.loadSnapshot() == next)
+}
+
+@MainActor
+@Test
+func failedWritesRemainVisibleAndRetryUsesTheCurrentSession() async throws {
+    let repository = RetryWorkSessionRepository()
+    let store = WorkSessionStore.bootstrapping(hotelProfile: .margaritaville, repository: repository)
+    store.persist(immediately: true)
+    #expect(store.latestWrite == nil)
+    store.apply(snapshot: makeMargaritavilleTestSnapshot())
+    store.updateTextNote("Первая правка", roomId: "101")
+    store.flushPendingPersistence()
+    let failed = try #require(store.latestWrite)
+    // The debounce has already fired. Flush must still await the in-flight receipt.
+    do {
+        try await store.flushPendingPersistenceAndWait()
+        Issue.record("Failed storage should reject the flush")
+    } catch {
+        #expect(store.lastPersistenceError != nil)
+        #expect(failed.error != nil)
+    }
+    store.updateTextNote("Исправленная правка", roomId: "101")
+    store.retryPersistenceIfNeeded()
+    try await store.flushPendingPersistenceAndWait()
+    #expect(store.latestWrite !== failed)
+    #expect(store.lastPersistenceError == nil)
+    #expect(repository.loadSnapshot()?.carts.first?.rooms.first?.textNote == "Исправленная правка")
+}
+
+private final class RetryWorkSessionRepository: WorkSessionRepository, @unchecked Sendable {
+    private let lock = NSLock()
+    private var didFail = false
+    private var saved: WorkSessionSnapshot?
+
+    func loadSnapshot() -> WorkSessionSnapshot? { lock.withLock { saved } }
+
+    func save(snapshot: WorkSessionSnapshot) -> StorageWriteReceipt {
+        lock.withLock {
+            guard didFail else {
+                didFail = true
+                return .completed(.failure(CocoaError(.fileWriteOutOfSpace)))
+            }
+            saved = snapshot
+            return .completed()
+        }
+    }
+}

@@ -210,6 +210,7 @@ extension WorkSessionSelectionState {
         guard !workdayLocked else { return .ignored }
         guard let room = RoomCatalog.normalizeRoomID(rawRoom) else { return .ignored }
         let cart = WorkSessionSelectionRules.clampedCartNumber(cartNumber)
+        guard cart == cartNumber, cartBindings[cart] != nil else { return .ignored }
         if let owner = roomOwnerCart(room), owner != cart {
             return .blocked
         }
@@ -226,11 +227,30 @@ extension WorkSessionSelectionState {
         cartRooms.insert(room)
         cartRoomSelections[cart] = cartRooms
         markRoomSelection(cart: cart, room: room, changedAt: changedAt)
-        for otherCart in cartRoomSelections.keys where otherCart != cart {
-            if cartRoomSelections[otherCart]?.remove(room) != nil {
-                markRoomSelection(cart: otherCart, room: room, changedAt: changedAt)
-            }
-        }
+        return .changed
+    }
+
+    /// A confirmed transfer is one ownership change, not a removal followed by an insertion.
+    @discardableResult
+    mutating func transferRoom(
+        _ room: RoomID,
+        from source: Int,
+        to destination: Int,
+        changedAt: Date = Date()
+    ) -> WorkSessionSelectionCommandResult {
+        guard !workdayLocked, source != destination,
+              WorkSessionSelectionRules.cartRange.contains(source),
+              WorkSessionSelectionRules.cartRange.contains(destination),
+              cartBindings[source]?.isValid == true,
+              cartBindings[destination]?.isValid == true else { return .ignored }
+        guard cartRoomSelections[source]?.contains(room) == true,
+              !cartRoomSelections.contains(where: { $0.key != source && $0.value.contains(room) })
+        else { return .blocked }
+
+        cartRoomSelections[source]?.remove(room)
+        cartRoomSelections[destination, default: []].insert(room)
+        markRoomSelection(cart: source, room: room, changedAt: changedAt)
+        markRoomSelection(cart: destination, room: room, changedAt: changedAt)
         trimEmptyRoomSelections()
         return .changed
     }

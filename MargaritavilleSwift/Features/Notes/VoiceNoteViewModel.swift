@@ -5,6 +5,7 @@ import Observation
 final class VoiceNoteViewModel {
     private let service: any VoiceTranscriptionServicing
 
+    @ObservationIgnored private var startTask: Task<Void, Never>?
     private(set) var isRecording = false
     private(set) var canToggle = true
     private(set) var statusText = "Готово к записи"
@@ -22,20 +23,28 @@ final class VoiceNoteViewModel {
         if isRecording {
             service.stop()
         } else {
-            Task {
-                await service.start(
+            canToggle = false
+            startTask = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                await self.service.start(
                     baseText: transcript,
                     onTranscript: onTranscript,
                     onCompletion: onCompletion,
-                    onStatus: updateStatus,
-                    onPhase: updatePhase
+                    onStatus: { [weak self] in self?.updateStatus($0) },
+                    onPhase: { [weak self] in self?.updatePhase($0) }
                 )
             }
         }
     }
 
     func cancel() {
-        service.cancel()
+        startTask?.cancel()
+        startTask = nil
+        if isRecording {
+            service.stop()
+        } else {
+            service.cancel()
+        }
         isRecording = false
         canToggle = true
         statusText = "Готово к записи"

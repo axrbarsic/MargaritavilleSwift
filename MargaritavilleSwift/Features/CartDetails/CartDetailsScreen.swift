@@ -6,8 +6,6 @@ struct CartDetailsScreen: View {
     @Bindable var appSettings: AppSettingsStore
 
     @Environment(\.dismiss) private var dismiss
-    @State private var draftNote = ""
-    @State private var draftVoiceTranscript = ""
     @State private var captureKind: MediaKind?
     @State private var selectedMedia: MediaAttachment?
     @State private var mediaPreviewPlaybackEnabled = true
@@ -30,18 +28,15 @@ struct CartDetailsScreen: View {
             }
             .scrollIndicators(.hidden)
         }
-        .onAppear(perform: loadDraft)
-        .onChange(of: draftNote) { _, newValue in
-            workSession.updateCartNote(newValue, cartId: route.cartID)
-        }
-        .onChange(of: draftVoiceTranscript) { _, newValue in
-            workSession.updateCartNote(newValue, cartId: route.cartID)
-        }
         .fullScreenCover(item: $captureKind) { kind in
             CameraCaptureView(
                 kind: kind,
                 onCapture: saveCapturedMedia,
-                onCancel: { captureKind = nil }
+                onCancel: { captureKind = nil },
+                onFailure: { message in
+                    captureKind = nil
+                    mediaError = message
+                }
             )
             .ignoresSafeArea()
             .occludesAppBackground()
@@ -94,8 +89,8 @@ struct CartDetailsScreen: View {
         CartDetailsPanel(title: "Заметка") {
             VoiceTranscriptionPanel(
                 title: "Голосовая заметка",
-                transcript: $draftVoiceTranscript,
-                onCompletion: saveVoiceResult
+                target: .cart(route.cartID),
+                workSession: workSession
             )
 
             if voiceAttachments.isEmpty {
@@ -186,47 +181,26 @@ struct CartDetailsScreen: View {
         mediaAttachments.filter { $0.kind == .audio }
     }
 
-    private func loadDraft() {
-        draftNote = workSession.cart(id: route.cartID)?.note ?? ""
-        draftVoiceTranscript = draftNote
-    }
-
-    private func saveCapturedMedia(_ capturedMedia: CapturedMedia) {
-        do {
-            let attachment = try LocalMediaFileStore().save(capturedMedia: capturedMedia)
-            workSession.addCartMedia(attachment, cartId: route.cartID)
-            mediaError = nil
-        } catch {
-            mediaError = error.localizedDescription
-        }
+    private func saveCapturedMedia(_ attachment: MediaAttachment) {
+        workSession.addCartMedia(attachment, cartId: route.cartID)
+        workSession.flushPendingPersistence()
+        mediaError = nil
         captureKind = nil
     }
 
-    private func saveVoiceResult(_ result: VoiceTranscriptionResult) {
-        do {
-            let attachment = try LocalMediaFileStore().saveVoiceAudio(
-                from: result.audioURL,
-                transcript: result.transcript
-            )
-            workSession.addCartMedia(attachment, cartId: route.cartID)
-            if let transcript = result.transcript, !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                draftNote = transcript
-                draftVoiceTranscript = transcript
-            }
-            mediaError = nil
-        } catch {
-            mediaError = error.localizedDescription
-        }
-        try? FileManager.default.removeItem(at: result.audioURL)
-    }
-
     private func deleteMediaAttachment(_ attachment: MediaAttachment) {
+        do {
+            try LocalMediaFileStore().delete(attachment)
+        } catch {
+            mediaError = "Не удалось удалить вложение. " + error.localizedDescription
+            return
+        }
         if selectedMedia?.id == attachment.id {
             selectedMedia = nil
         }
-        LocalMediaFileStore().delete(attachment)
         workSession.removeCartMedia(attachment, cartId: route.cartID)
-        loadDraft()
+        workSession.flushPendingPersistence()
+        mediaError = nil
     }
 
     private func openMediaAttachment(_ attachment: MediaAttachment) {

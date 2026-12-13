@@ -1,13 +1,19 @@
 import Foundation
 
 struct LocalWorkSessionRepository: WorkSessionRepository, @unchecked Sendable {
-    private let fileURL: URL
+    private let writer = DispatchQueue(label: "\(AppIdentity.bundleIdentifier).legacy-writer", qos: .utility)
+    private let fileManager: FileManager
+    private var fileURL: URL {
+        get throws {
+            try AppStorageDirectory.preparedApplicationSupportSubdirectory(fileManager: fileManager)
+                .appendingPathComponent("work-session.json")
+        }
+    }
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
     init(fileManager: FileManager = .default) {
-        let appDirectory = AppStorageDirectory.applicationSupportSubdirectory(fileManager: fileManager)
-        fileURL = appDirectory.appendingPathComponent("work-session.json")
+        self.fileManager = fileManager
 
         encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -18,8 +24,13 @@ struct LocalWorkSessionRepository: WorkSessionRepository, @unchecked Sendable {
     }
 
     func loadSnapshot() throws -> WorkSessionSnapshot? {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
-        let data = try Data(contentsOf: fileURL)
+        let data: Data
+        let url = try fileURL
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
         if let snapshot = try? decoder.decode(WorkSessionSnapshot.self, from: data) {
             return snapshot
         }
@@ -30,11 +41,12 @@ struct LocalWorkSessionRepository: WorkSessionRepository, @unchecked Sendable {
         )
     }
 
-    func save(snapshot: WorkSessionSnapshot) {
-        try? saveLegacySnapshot(snapshot)
+    func save(snapshot: WorkSessionSnapshot) -> StorageWriteReceipt {
+        StorageWriteReceipt.enqueue(on: writer) { try saveLegacySnapshot(snapshot) }
     }
 
     func saveLegacySnapshot(_ snapshot: WorkSessionSnapshot) throws {
+        let fileURL = try self.fileURL
         let directoryURL = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
 

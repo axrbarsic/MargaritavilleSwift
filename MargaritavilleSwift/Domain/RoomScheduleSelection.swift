@@ -5,16 +5,16 @@ enum RoomSchedulePeriod: String, CaseIterable, Codable, Identifiable, Sendable {
     case pm
 
     var id: String { rawValue }
-
-    var label: String {
-        rawValue.uppercased()
-    }
+    var label: String { rawValue.uppercased() }
 }
 
+/// The day belongs to the selection, not the time when the sheet is dismissed.
+/// The full anchor also disambiguates a repeated local hour at the end of DST.
 struct RoomScheduleSelection: Codable, Equatable, Sendable {
-    static let hours = [8, 9, 10, 11, 12, 1, 2, 3, 4]
+    static let hours = Array(1...12)
     static let minutes = [0, 15, 30, 45]
 
+    var day: Date
     var hour: Int
     var minute: Int
     var period: RoomSchedulePeriod
@@ -23,49 +23,63 @@ struct RoomScheduleSelection: Codable, Equatable, Sendable {
         "\(hour):\(String(format: "%02d", minute)) \(period.label)"
     }
 
-    init(hour: Int, minute: Int, period: RoomSchedulePeriod) {
+    init(hour: Int, minute: Int, period: RoomSchedulePeriod, day: Date = Date()) {
+        self.day = day
         self.hour = hour
         self.minute = minute
         self.period = period
     }
 
-    init(date: Date, calendar: Calendar = .current) {
-        let components = calendar.dateComponents([.hour, .minute], from: date)
-        let hour24 = components.hour ?? 11
-        let roundedMinute = Self.closestQuarterMinute(components.minute ?? 0)
-        period = hour24 >= 12 ? .pm : .am
-        let hour12 = hour24 % 12
-        let displayHour = hour12 == 0 ? 12 : hour12
-        hour = Self.hours.contains(displayHour) ? displayHour : 11
-        minute = roundedMinute
+    init(date: Date, calendar: Calendar = .current, roundToQuarter: Bool = true) {
+        let anchor = roundToQuarter ? Self.quarter(containing: date, next: false, calendar: calendar) : date
+        let hour24 = calendar.component(.hour, from: anchor)
+        self.init(
+            hour: hour24 % 12 == 0 ? 12 : hour24 % 12,
+            minute: calendar.component(.minute, from: anchor),
+            period: hour24 >= 12 ? .pm : .am,
+            day: anchor
+        )
     }
 
-    func dateToday(now: Date = Date(), calendar: Calendar = .current) -> Date {
-        var hour24 = hour % 12
-        if period == .pm {
-            hour24 += 12
+    /// Reject a past or nonexistent wall time. Never turn it into an immediate
+    /// opening, move it to another day, or silently normalize a DST gap.
+    func scheduledDate(after now: Date = Date(), calendar: Calendar = .current) -> Date? {
+        guard Self.hours.contains(hour), (0..<60).contains(minute) else { return nil }
+        let hour24 = hour % 12 + (period == .pm ? 12 : 0)
+        let start = calendar.startOfDay(for: day)
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start), now < end else { return nil }
+        if calendar.component(.hour, from: day) == hour24,
+           calendar.component(.minute, from: day) == minute, day > now {
+            return day
         }
-        let parts = calendar.dateComponents([.year, .month, .day], from: now)
-        return calendar.date(
-            from: DateComponents(
-                year: parts.year,
-                month: parts.month,
-                day: parts.day,
-                hour: hour24,
-                minute: minute
-            )
-        ) ?? now
+        let target = DateComponents(hour: hour24, minute: minute, second: 0)
+        for occurrence in [Calendar.RepeatedTimePolicy.first, .last] {
+            if let date = calendar.nextDate(
+                after: start.addingTimeInterval(-1),
+                matching: target,
+                matchingPolicy: .strict,
+                repeatedTimePolicy: occurrence,
+                direction: .forward
+            ), date < end, date > now {
+                return date
+            }
+        }
+        return nil
     }
 
     static func defaultSelection(now: Date = Date(), calendar: Calendar = .current) -> RoomScheduleSelection {
-        let components = calendar.dateComponents([.minute], from: now)
-        let minute = components.minute ?? 0
-        let minutesToNextQuarter = 15 - (minute % 15)
-        let rounded = calendar.date(byAdding: .minute, value: minutesToNextQuarter, to: now) ?? now
-        return RoomScheduleSelection(date: rounded, calendar: calendar)
+        RoomScheduleSelection(
+            date: quarter(containing: now, next: true, calendar: calendar),
+            calendar: calendar,
+            roundToQuarter: false
+        )
     }
 
-    private static func closestQuarterMinute(_ minute: Int) -> Int {
-        minutes.min(by: { abs($0 - minute) < abs($1 - minute) }) ?? 0
+    private static func quarter(containing date: Date, next: Bool, calendar: Calendar) -> Date {
+        let minute = calendar.component(.minute, from: date)
+        let minuteStart = calendar.dateInterval(of: .minute, for: date)?.start ?? date
+        let remainder = minute % 15
+        let delta = next || remainder >= 8 ? 15 - remainder : -remainder
+        return minuteStart.addingTimeInterval(TimeInterval(delta * 60))
     }
 }

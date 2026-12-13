@@ -89,6 +89,10 @@ struct RunnerHoldButton<Label: View>: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel(accessibilityLabel)
+        .accessibilityAction(.default) {
+            feedback.fire(.action)
+            action()
+        }
         .onLongPressGesture(
             minimumDuration: RunnerTheme.holdDuration,
             maximumDistance: RunnerTheme.moveTolerance,

@@ -46,14 +46,14 @@ struct SettingsScreen: View {
             Button("Сбросить", role: .destructive, action: resetSettings)
             Button("Отмена", role: .cancel) {}
         } message: {
-            Text("Размер ячеек, режимы меню, палитра и Matrix-настройки вернутся к значениям по умолчанию.")
+            Text("Сбросятся фон, оформление, звуки, вибрация и жесты. Смена, сотрудники и расходники сохранятся.")
         }
     }
 
     private var header: some View {
         HStack(spacing: 12) {
             Button(action: { dismiss() }) {
-                Image(systemName: "chevron.left")
+                Image(systemName: "chevron.backward")
                     .font(.system(size: 24, weight: .black))
                     .frame(width: 48, height: 48)
                     .foregroundStyle(OceanKeyTheme.secondaryText)
@@ -61,6 +61,7 @@ struct SettingsScreen: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Закрыть настройки")
 
             Text("Настройки")
                 .font(.system(size: 38, weight: .black, design: .rounded))
@@ -113,10 +114,12 @@ struct SettingsScreen: View {
             )
         case .developer:
             experimentalSection
+#if DEBUG
             SettingsTestDataSection(
                 workSession: workSession,
                 housekeepers: appSettings.housekeepers
             )
+#endif
             developerSection
         }
     }
@@ -248,7 +251,7 @@ struct SettingsScreen: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Text("Меняет только число production-ячеек в строке главного экрана и стенда.")
+                    Text("Выбери, сколько комнат показывать в одном ряду на главном экране.")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(OceanKeyTheme.secondaryText.opacity(0.82))
                 }
@@ -286,17 +289,19 @@ struct SettingsScreen: View {
                     feedback.confirm()
                 }
 
-                Toggle(isOn: $appSettings.roomTaskLongPress) {
-                    SettingsInfoRow(
-                        title: "Долгий тап",
-                        value: appSettings.roomTaskLongPress ? "Включен" : "Быстрый",
-                        systemName: "hand.tap.fill",
-                        subtitle: "Защищает S, L, B от случайных касаний во время скролла."
-                    )
-                }
-                .tint(OceanKeyTheme.accent)
-                .onChange(of: appSettings.roomTaskLongPress) { _, _ in
-                    feedback.confirm()
+                if activeHotel.workflowKind == .tasksSLB {
+                    Toggle(isOn: $appSettings.roomTaskLongPress) {
+                        SettingsInfoRow(
+                            title: "Долгий тап",
+                            value: appSettings.roomTaskLongPress ? "Включен" : "Быстрый",
+                            systemName: "hand.tap.fill",
+                            subtitle: "Защищает S, L, B от случайных касаний во время скролла."
+                        )
+                    }
+                    .tint(OceanKeyTheme.accent)
+                    .onChange(of: appSettings.roomTaskLongPress) { _, _ in
+                        feedback.confirm()
+                    }
                 }
             }
         }
@@ -312,7 +317,7 @@ struct SettingsScreen: View {
                     title: "Сброс настроек",
                     value: "По умолчанию",
                     systemName: "arrow.counterclockwise.circle.fill",
-                    subtitle: "Не удаляет рабочую смену, но сбрасывает внешний вид и режимы."
+                    subtitle: "Смена, справочник сотрудников и каталог расходников сохранятся."
                 )
             }
             .buttonStyle(.plain)

@@ -10,6 +10,7 @@ struct MargaritavilleRoomZoomOverlay: View {
     let onOpenSchedule: () -> Void
     let onOpenDetails: (RoomDetailsMode) -> Void
     let onCollapse: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         ZStack {
@@ -18,13 +19,16 @@ struct MargaritavilleRoomZoomOverlay: View {
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onCollapse)
+                .accessibilityHidden(true)
 
             commandCenter
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Командный центр комнаты \(room.id)")
+        .accessibilityLabel("Карточка комнаты \(room.id)")
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, onCollapse)
     }
 
     private var commandCenter: some View {
@@ -39,7 +43,17 @@ struct MargaritavilleRoomZoomOverlay: View {
                 }
                 .padding(.bottom, 12)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.visible)
+
+            Button(action: onCollapse) {
+                Label("Закрыть", systemImage: "xmark")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Закрыть карточку комнаты")
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -91,6 +105,7 @@ struct MargaritavilleRoomZoomOverlay: View {
 
             VStack(alignment: .trailing, spacing: 7) {
                 stateBadge(title: statusTitle, systemName: statusSystemName)
+                    .accessibilityLabel(room.status(in: .simpleCycle).commandDescription)
                 if room.isVIP {
                     stateBadge(title: "VIP", systemName: "diamond.fill")
                 }
@@ -109,7 +124,7 @@ struct MargaritavilleRoomZoomOverlay: View {
     }
 
     private var statusSection: some View {
-        commandSection(title: "Быстрый статус", subtitle: "Выбор применяется к живой комнате и закрывает центр после commit.") {
+        commandSection(title: "Быстрый статус", subtitle: "После изменения статуса карточка закроется.") {
             LazyVGrid(columns: statusColumns, spacing: 8) {
                 ForEach(commandStatuses, id: \.self) { status in
                     statusButton(status)
@@ -120,7 +135,7 @@ struct MargaritavilleRoomZoomOverlay: View {
 
     private var vipAndTimeSection: some View {
         commandSection(title: "VIP и время", subtitle: scheduleStateLabel) {
-            HStack(spacing: 8) {
+            buttonLayout {
                 commandButton(
                     title: room.isVIP ? "VIP включён" : "Включить VIP",
                     systemName: room.isVIP ? "diamond.fill" : "diamond",
@@ -141,10 +156,10 @@ struct MargaritavilleRoomZoomOverlay: View {
     private var roomFlowsSection: some View {
         commandSection(
             title: "Заметки и медиа",
-            subtitle: "Capture и редакторы закрывают увеличенную ячейку только после успешного сохранения."
+            subtitle: "После сохранения заметки или медиа карточка закроется."
         ) {
             VStack(spacing: 8) {
-                HStack(spacing: 8) {
+                buttonLayout {
                     flowButton(.voice, value: audioCount == 0 ? nil : "Аудио \(audioCount)")
                     flowButton(.media, value: visualMediaCount == 0 ? nil : "Файлов \(visualMediaCount)")
                 }
@@ -161,17 +176,17 @@ struct MargaritavilleRoomZoomOverlay: View {
         VStack(alignment: .leading, spacing: 9) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 17, weight: .black, design: .rounded))
+                    .font(.headline)
                 Text(subtitle)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
             }
             content()
         }
         .foregroundStyle(.white)
         .padding(12)
-        .background(.black.opacity(0.34), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(.black.opacity(0.64), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke(.white.opacity(0.15), lineWidth: 1)
@@ -197,7 +212,7 @@ struct MargaritavilleRoomZoomOverlay: View {
                     Image(systemName: "checkmark.circle.fill")
                 }
             }
-            .font(.system(size: 14, weight: .black, design: .rounded))
+            .font(.subheadline.bold())
             .foregroundStyle(OceanKeyTheme.roomForeground)
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, minHeight: 50)
@@ -209,6 +224,8 @@ struct MargaritavilleRoomZoomOverlay: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(status.commandDescription)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
         .disabled(controlsDisabled || (isActive && status != .scheduled))
     }
 
@@ -233,21 +250,20 @@ struct MargaritavilleRoomZoomOverlay: View {
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.76)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let value {
                         Text(value)
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.70))
-                            .lineLimit(1)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 2)
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.system(size: 11, weight: .black))
                     .opacity(0.68)
             }
-            .font(.system(size: 13, weight: .black, design: .rounded))
+            .font(.footnote.bold())
             .foregroundStyle(.white)
             .padding(.horizontal, 11)
             .frame(maxWidth: .infinity, minHeight: 52)
@@ -274,8 +290,14 @@ struct MargaritavilleRoomZoomOverlay: View {
         [.pending, .open, .ready, .scheduled]
     }
 
+    private var buttonLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+    }
+
     private var statusColumns: [GridItem] {
-        [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+        Array(repeating: GridItem(.flexible(), spacing: 8), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
     }
 
     private var fillColor: Color {
@@ -302,7 +324,7 @@ struct MargaritavilleRoomZoomOverlay: View {
 
     private var scheduleStateLabel: String {
         guard let scheduledTime = room.scheduledTime else {
-            return "Время не назначено. Штатный экран поддерживает назначение, изменение и очистку."
+            return "Время не назначено. Нажми «Назначить время», чтобы его выбрать."
         }
         return "Назначено: \(commandCenterTimeFormatter.string(from: scheduledTime)). Нажми для изменения или очистки."
     }
@@ -320,7 +342,17 @@ struct MargaritavilleRoomZoomOverlay: View {
     }
 }
 
-private extension RoomStatus {
+extension RoomStatus {
+    var commandDescription: String {
+        switch self {
+        case .pending: "Ожидает"
+        case .open: "Открыта"
+        case .inProgress: "В работе"
+        case .ready: "Готова"
+        case .scheduled: "Назначено время"
+        }
+    }
+
     var commandTitle: String {
         switch self {
         case .pending: "Жёлтый"

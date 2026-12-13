@@ -629,9 +629,10 @@ private final class RecordingWorkSessionRepository: WorkSessionRepository, @unch
         latestSnapshot
     }
 
-    func save(snapshot: WorkSessionSnapshot) {
+    func save(snapshot: WorkSessionSnapshot) -> StorageWriteReceipt {
         lock.lock()
         snapshots.append(snapshot)
         lock.unlock()
+        return .completed()
     }
 }

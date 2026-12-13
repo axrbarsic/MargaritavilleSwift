@@ -32,7 +32,7 @@ struct RunnerSettingsSheet: View {
                         .font(.system(size: 14, weight: .heavy, design: .rounded))
                         .foregroundStyle(Color(hex: 0xEEF5F0))
                         .padding(.horizontal, 12)
-                        .frame(height: 34)
+                        .frame(minHeight: 44)
                         .background(RunnerTheme.secondary)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
@@ -90,11 +90,12 @@ struct RunnerSettingsSheet: View {
                             .font(.system(size: 14, weight: .heavy, design: .rounded))
                             .foregroundStyle(isSelected ? RunnerTheme.darkOnGreen : Color(hex: 0xCFE5D6))
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
+                            .frame(minHeight: 44)
                             .background(isSelected ? RunnerTheme.green : .clear)
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
             .padding(2)
@@ -113,7 +114,7 @@ struct RunnerSettingsSheet: View {
             .pickerStyle(.menu)
             .tint(RunnerTheme.mint)
             .padding(.horizontal, 8)
-            .frame(height: 38)
+            .frame(minHeight: 44)
             .background(RunnerTheme.fieldBackground)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
@@ -128,7 +129,7 @@ struct RunnerSettingsSheet: View {
 
     private var soundRow: some View {
         settingRow(title: strings.sound) {
-            Toggle("", isOn: $appSettings.runnerSoundEnabled)
+            Toggle(strings.sound, isOn: $appSettings.runnerSoundEnabled)
                 .labelsHidden()
                 .tint(RunnerTheme.green)
                 .onChange(of: appSettings.runnerSoundEnabled) { _, enabled in
@@ -149,13 +150,13 @@ struct RunnerSettingsSheet: View {
                         .font(.system(size: 14, weight: .heavy, design: .rounded))
                         .foregroundStyle(Color(hex: 0xEEF5F0))
                         .padding(.horizontal, 12)
-                        .frame(height: 34)
+                        .frame(minHeight: 44)
                         .background(RunnerTheme.secondary)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
 
-                Toggle("", isOn: $appSettings.runnerHapticsEnabled)
+                Toggle(strings.haptics, isOn: $appSettings.runnerHapticsEnabled)
                     .labelsHidden()
                     .tint(RunnerTheme.green)
                     .onChange(of: appSettings.runnerHapticsEnabled) { _, enabled in
@@ -168,14 +169,15 @@ struct RunnerSettingsSheet: View {
 
     private var matrixRainRow: some View {
         let binding = Binding<Bool>(
-            get: { appSettings.appBackgroundMode != .off },
+            get: { appSettings.appBackgroundMode == .matrixRain },
             set: { enabled in
+                guard enabled != (appSettings.appBackgroundMode == .matrixRain) else { return }
                 appSettings.appBackgroundMode = enabled ? .matrixRain : .off
                 feedback.fire(enabled ? .select : .deselect)
             }
         )
         return settingRow(title: strings.rain) {
-            Toggle("", isOn: binding)
+            Toggle(strings.rain, isOn: binding)
                 .labelsHidden()
                 .tint(RunnerTheme.green)
         }
@@ -183,7 +185,7 @@ struct RunnerSettingsSheet: View {
 
     private var vividPaletteRow: some View {
         settingRow(title: strings.vividPalette) {
-            Toggle("", isOn: $appSettings.vividStatusPaletteEnabled)
+            Toggle(strings.vividPalette, isOn: $appSettings.vividStatusPaletteEnabled)
                 .labelsHidden()
                 .tint(RunnerTheme.green(vivid: appSettings.vividStatusPaletteEnabled))
                 .onChange(of: appSettings.vividStatusPaletteEnabled) { _, enabled in
@@ -194,7 +196,7 @@ struct RunnerSettingsSheet: View {
 
     private var depthRow: some View {
         settingRow(title: strings.depth) {
-            Toggle("", isOn: $appSettings.runnerDepthEnabled)
+            Toggle(strings.depth, isOn: $appSettings.runnerDepthEnabled)
                 .labelsHidden()
                 .tint(RunnerTheme.green)
                 .onChange(of: appSettings.runnerDepthEnabled) { _, enabled in
@@ -205,7 +207,7 @@ struct RunnerSettingsSheet: View {
 
     private var hdrGlowRow: some View {
         settingRow(title: strings.hdrGlow) {
-            Toggle("", isOn: $appSettings.runnerHDREnabled)
+            Toggle(strings.hdrGlow, isOn: $appSettings.runnerHDREnabled)
                 .labelsHidden()
                 .tint(RunnerTheme.green)
                 .onChange(of: appSettings.runnerHDREnabled) { _, enabled in

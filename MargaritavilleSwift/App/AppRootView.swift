@@ -49,6 +49,7 @@ struct AppRootView: View {
                 }
             }
         }
+        .environment(runnerStore)
         .environment(\.appBackgroundMode, appSettings.appBackgroundMode)
         .environment(\.brooklynSurfaceStyle, appSettings.brooklynSurfaceStyle)
         .environment(\.brooklynAppearance, appSettings.brooklynAppearance)

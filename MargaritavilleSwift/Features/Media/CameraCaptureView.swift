@@ -3,15 +3,16 @@ import UIKit
 import AVFoundation
 import UniformTypeIdentifiers
 
-enum CapturedMedia {
+enum CapturedMedia: Sendable {
     case photo(UIImage)
     case video(URL)
 }
 
 struct CameraCaptureView: UIViewControllerRepresentable {
     let kind: MediaKind
-    let onCapture: (CapturedMedia) -> Void
+    let onCapture: (MediaAttachment) -> Void
     let onCancel: () -> Void
+    let onFailure: (String) -> Void
 
     func makeUIViewController(context: Context) -> UIViewController {
         CameraCaptureHostViewController(
@@ -24,68 +25,85 @@ struct CameraCaptureView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(kind: kind, onCapture: onCapture, onCancel: onCancel)
+        Coordinator(kind: kind, onCapture: onCapture, onCancel: onCancel, onFailure: onFailure)
+    }
+}
+
+enum CaptureAccess: Equatable {
+    case granted, cameraDenied, microphoneDenied
+
+    @MainActor
+    static func resolve(
+        kind: MediaKind,
+        request: (AVMediaType) async -> Bool
+    ) async -> CaptureAccess {
+        guard await request(.video) else { return .cameraDenied }
+        if kind == .video, !(await request(.audio)) { return .microphoneDenied }
+        return .granted
     }
 }
 
 extension CameraCaptureView {
+    @MainActor
     final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
         private let kind: MediaKind
-        private let onCapture: (CapturedMedia) -> Void
+        private let onCapture: (MediaAttachment) -> Void
         private let onCancel: () -> Void
+        private let onFailure: (String) -> Void
+        private var finishing = false
 
-        init(kind: MediaKind, onCapture: @escaping (CapturedMedia) -> Void, onCancel: @escaping () -> Void) {
+        init(
+            kind: MediaKind,
+            onCapture: @escaping (MediaAttachment) -> Void,
+            onCancel: @escaping () -> Void,
+            onFailure: @escaping (String) -> Void
+        ) {
             self.kind = kind
             self.onCapture = onCapture
             self.onCancel = onCancel
+            self.onFailure = onFailure
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            picker.dismiss(animated: true) { [onCancel] in
-                onCancel()
-            }
+            guard !finishing else { return }
+            finishing = true
+            picker.dismiss(animated: true) { [onCancel] in onCancel() }
         }
 
         func imagePickerController(
             _ picker: UIImagePickerController,
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
+            guard !finishing else { return }
+            finishing = true
+            let media: CapturedMedia?
             switch kind {
-            case .photo:
-                guard let image = info[.originalImage] as? UIImage else {
-                    picker.dismiss(animated: true) { [onCancel] in
-                        onCancel()
-                    }
-                    return
-                }
-                picker.dismiss(animated: true) { [onCapture] in
-                    onCapture(.photo(image))
-                }
-            case .video:
-                guard let url = info[.mediaURL] as? URL else {
-                    picker.dismiss(animated: true) { [onCancel] in
-                        onCancel()
-                    }
-                    return
-                }
-                let stableURL = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("captured-\(UUID().uuidString).mov")
+            case .photo: media = (info[.originalImage] as? UIImage).map(CapturedMedia.photo)
+            case .video: media = (info[.mediaURL] as? URL).map(CapturedMedia.video)
+            case .audio: media = nil
+            }
+            guard let media else {
+                picker.dismiss(animated: true) { [onFailure] in onFailure("Камера не вернула запись. Повторите съёмку.") }
+                return
+            }
+
+            // URL ролика принадлежит системной камере. Пока контроллер открыт,
+            // переносим файл сразу в постоянное хранилище без второй копии в tmp.
+            picker.view.isUserInteractionEnabled = false
+            let progress = UIActivityIndicatorView(style: .large)
+            progress.center = picker.view.center
+            progress.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]
+            picker.view.addSubview(progress)
+            progress.startAnimating()
+            Task { [onCapture, onFailure] in
                 do {
-                    if FileManager.default.fileExists(atPath: stableURL.path) {
-                        try FileManager.default.removeItem(at: stableURL)
-                    }
-                    try FileManager.default.copyItem(at: url, to: stableURL)
-                    picker.dismiss(animated: true) { [onCapture] in
-                        onCapture(.video(stableURL))
-                    }
+                    let attachment = try await Task.detached(priority: .userInitiated) {
+                        try LocalMediaFileStore().save(capturedMedia: media)
+                    }.value
+                    picker.dismiss(animated: true) { onCapture(attachment) }
                 } catch {
-                    picker.dismiss(animated: true) { [onCancel] in
-                        onCancel()
-                    }
-                }
-            case .audio:
-                picker.dismiss(animated: true) { [onCancel] in
-                    onCancel()
+                    let message = "Не удалось сохранить запись. " + error.localizedDescription
+                    picker.dismiss(animated: true) { onFailure(message) }
                 }
             }
         }
@@ -145,18 +163,13 @@ private final class CameraCaptureHostViewController: UIViewController {
 
         state = .requestingPermission
         Task { @MainActor in
-            let hasCameraAccess = await requestAccess(for: .video)
-            let hasAudioAccess = kind == .video ? await requestAccess(for: .audio) : true
-            guard state == .requestingPermission else { return }
-            guard hasCameraAccess else {
-                showUnavailable("Нет доступа к камере")
-                return
+            let access = await CaptureAccess.resolve(kind: kind, request: requestAccess(for:))
+            guard state == .requestingPermission, viewIfLoaded?.window != nil else { return }
+            switch access {
+            case .cameraDenied: showUnavailable("Нет доступа к камере")
+            case .microphoneDenied: showUnavailable("Нет доступа к микрофону для видео")
+            case .granted: presentPicker()
             }
-            guard hasAudioAccess else {
-                showUnavailable("Нет доступа к микрофону для видео")
-                return
-            }
-            presentPicker()
         }
     }
 

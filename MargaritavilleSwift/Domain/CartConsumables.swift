@@ -55,12 +55,16 @@ enum CartConsumableCatalog {
         )
     }
 
+    /// A view of the active catalog. This projection omits hidden items and must never
+    /// replace a cart's stored rows when a single quantity or checkmark changes.
     static func merged(
         with storedItems: [CartConsumableItem]?,
         catalog: [CartConsumableCatalogItem] = defaultCatalog
     ) -> [CartConsumableItem] {
         let normalizedCatalog = normalizedCatalog(catalog)
-        let storedByID = Dictionary(uniqueKeysWithValues: (storedItems ?? []).map { ($0.id, $0) })
+        let storedByID = Dictionary((storedItems ?? []).map { ($0.id, $0) }) { first, next in
+            (next.updatedAt ?? .distantPast) > (first.updatedAt ?? .distantPast) ? next : first
+        }
         let catalogItems = normalizedCatalog.map { catalogItem -> CartConsumableItem in
             var stored = storedByID[catalogItem.id] ?? CartConsumableItem(
                 id: catalogItem.id,
@@ -71,6 +75,35 @@ enum CartConsumableCatalog {
             return stored
         }
         return catalogItems
+    }
+
+    /// Edit the stored collection by stable ID, using the title only to create/rename
+    /// the selected row. Unrelated items, including unlisted ones, stay untouched.
+    static func editItem(
+        _ id: CartConsumableItem.ID,
+        title: String?,
+        in stored: inout [CartConsumableItem]?,
+        change: (inout CartConsumableItem, Date) -> Void
+    ) {
+        guard !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var items = stored ?? []
+        let index: Int
+        if let existing = items.firstIndex(where: { $0.id == id }) {
+            index = existing
+            if let title, !title.isEmpty {
+                items[index].title = title
+            }
+        } else {
+            let suppliedTitle = title.flatMap { $0.isEmpty ? nil : $0 }
+            guard let name = suppliedTitle ?? defaultCatalog.first(where: { $0.id == id })?.title else { return }
+            index = items.endIndex
+            items.append(CartConsumableItem(id: id, title: name, quantity: 0))
+        }
+        let now = Date()
+        change(&items[index], now)
+        items[index].updatedAt = now
+        stored = items
     }
 
     private static func stableID(for title: String) -> String {

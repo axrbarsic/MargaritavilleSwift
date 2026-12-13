@@ -23,25 +23,25 @@ extension WorkSessionStore {
         history = snapshot.history
         hasLoadedInitialSnapshot = true
         loadFailure = nil
-        lastPersistenceError = nil
+        latestWrite = nil
     }
 
     func recordLoadFailure(_ failure: WorkSessionLoadFailure) {
         cancelPendingPersistence()
         hasLoadedInitialSnapshot = true
         loadFailure = failure
-        lastPersistenceError = failure
+        latestWrite = nil
     }
 
     func finishInitialLoadWithoutSnapshot() {
         cancelPendingPersistence()
         hasLoadedInitialSnapshot = true
         loadFailure = nil
-        lastPersistenceError = nil
+        latestWrite = nil
     }
 
     func persist(immediately: Bool = false) {
-        guard let repository, loadFailure == nil else { return }
+        guard hasLoadedInitialSnapshot, let repository, loadFailure == nil else { return }
         guard !immediately else {
             cancelPendingPersistence()
             saveCurrentSnapshot(to: repository)
@@ -62,9 +62,28 @@ extension WorkSessionStore {
     }
 
     func flushPendingPersistence() {
-        guard let repository, loadFailure == nil, pendingPersistenceWorkItem != nil else { return }
+        guard hasLoadedInitialSnapshot, let repository, loadFailure == nil,
+              pendingPersistenceWorkItem != nil else { return }
         cancelPendingPersistence()
         saveCurrentSnapshot(to: repository)
+    }
+
+    /// Wait for a durable receipt even if the debounce already fired before this call.
+    @MainActor
+    func flushPendingPersistenceAndWait() async throws {
+        if let loadFailure { throw loadFailure }
+        guard hasLoadedInitialSnapshot else {
+            throw WorkSessionLoadFailure(message: "Смена ещё загружается.")
+        }
+        flushPendingPersistence()
+        try await latestWrite?.wait()
+    }
+
+    @MainActor
+    func retryPersistenceIfNeeded() {
+        guard latestWrite?.error != nil else { return }
+        // Always snapshot the current model, never replay the failed historical copy.
+        persist(immediately: true)
     }
 
     private func cancelPendingPersistence() {
@@ -73,13 +92,12 @@ extension WorkSessionStore {
     }
 
     private func saveCurrentSnapshot(to repository: WorkSessionRepository) {
-        repository.save(snapshot: WorkSessionSnapshot(
+        latestWrite = repository.save(snapshot: WorkSessionSnapshot(
             selection: selection,
             catalogOverrides: catalogOverrides,
             carts: carts,
             history: history
         ))
-        lastPersistenceError = nil
     }
 
     private static var persistenceDebounceInterval: TimeInterval {
@@ -134,7 +152,6 @@ extension WorkSessionStore {
                 repository: repository
             )
             store.loadFailure = WorkSessionLoadFailure(error)
-            store.lastPersistenceError = error
             return store
         }
         return WorkSessionStore(

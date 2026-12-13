@@ -14,7 +14,7 @@ final class SwiftDataWorkSessionRepository: WorkSessionRepository, @unchecked Se
     )
 
     private let container: ModelContainer
-    private let writer: SwiftDataWorkSessionWriter
+    private let writer = DispatchQueue(label: "\(AppIdentity.bundleIdentifier).swiftdata-writer", qos: .utility)
     private let legacyRepository: LocalWorkSessionRepository?
     let syncMode: SyncMode
     let activeSyncMode: SyncMode
@@ -47,7 +47,6 @@ final class SwiftDataWorkSessionRepository: WorkSessionRepository, @unchecked Se
             self.activeSyncMode = resolved.activeSyncMode
             self.isInMemoryFallback = resolved.isInMemoryFallback
         }
-        self.writer = SwiftDataWorkSessionWriter(container: self.container)
         self.legacyRepository = legacyRepository
     }
 
@@ -86,11 +85,26 @@ final class SwiftDataWorkSessionRepository: WorkSessionRepository, @unchecked Se
         return legacySnapshot
     }
 
-    func save(snapshot: WorkSessionSnapshot) {
-        writer.save(snapshot)
+    func save(snapshot: WorkSessionSnapshot) -> StorageWriteReceipt {
+        StorageWriteReceipt.enqueue(on: writer) { [self] in
+            do {
+                try write(snapshot)
+            } catch {
+                Self.logger.error("SwiftData save failed: \(error.localizedDescription, privacy: .private)")
+                throw error
+            }
+        }
     }
 
+    /// For synchronous fixtures only; use save(snapshot:).wait() from the app.
     func saveImmediately(snapshot: WorkSessionSnapshot) throws {
+        try writer.sync { try write(snapshot) }
+    }
+
+    private func write(_ snapshot: WorkSessionSnapshot) throws {
+        guard !isInMemoryFallback else {
+            throw WorkSessionLoadFailure(message: "Хранилище смены недоступно. Запись в память отключена.")
+        }
         let context = ModelContext(container)
         try PersistentWorkSessionMapper.upsert(snapshot: snapshot, in: context)
         try context.save()
@@ -197,7 +211,7 @@ final class SwiftDataWorkSessionRepository: WorkSessionRepository, @unchecked Se
         if let storeDirectory {
             applicationSupportURL = storeDirectory
         } else {
-            applicationSupportURL = AppStorageDirectory.applicationSupportSubdirectory()
+            applicationSupportURL = try AppStorageDirectory.preparedApplicationSupportSubdirectory()
         }
         try FileManager.default.createDirectory(
             at: applicationSupportURL,
@@ -241,31 +255,6 @@ final class SwiftDataWorkSessionRepository: WorkSessionRepository, @unchecked Se
             return .none
         case .privateCloudKit(let containerIdentifier):
             return .private(containerIdentifier)
-        }
-    }
-}
-
-private final class SwiftDataWorkSessionWriter: @unchecked Sendable {
-    private let logger = Logger(
-        subsystem: AppIdentity.loggerSubsystem,
-        category: "SwiftDataWorkSessionWriter"
-    )
-    private let queue = DispatchQueue(label: "\(AppIdentity.bundleIdentifier).swiftdata-writer", qos: .utility)
-    private let container: ModelContainer
-
-    init(container: ModelContainer) {
-        self.container = container
-    }
-
-    func save(_ snapshot: WorkSessionSnapshot) {
-        queue.async { [self, snapshot] in
-            do {
-                let context = ModelContext(container)
-                try PersistentWorkSessionMapper.upsert(snapshot: snapshot, in: context)
-                try context.save()
-            } catch {
-                logger.error("SwiftData save failed: \(error.localizedDescription, privacy: .public)")
-            }
         }
     }
 }

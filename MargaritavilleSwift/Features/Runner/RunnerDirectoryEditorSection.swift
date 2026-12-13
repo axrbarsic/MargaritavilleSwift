@@ -15,7 +15,7 @@ struct RunnerDirectoryEditorSection: View {
     @State private var draftName = ""
     @State private var draftPalette: HousekeeperPalette = .coral
     @State private var editorError: String?
-    @State private var confirmDeleteID: HousekeeperID?
+    @State private var deleteTarget: Housekeeper?
     @State private var poppedPalette: HousekeeperPalette?
 
     private var sortedStaff: [Housekeeper] {
@@ -34,8 +34,6 @@ struct RunnerDirectoryEditorSection: View {
             ForEach(sortedStaff) { housekeeper in
                 if editorTarget == .existing(housekeeper.id) {
                     employeeEditor(isNew: false, targetID: housekeeper.id)
-                } else if confirmDeleteID == housekeeper.id {
-                    deleteConfirmationCard(for: housekeeper)
                 } else {
                     staffRow(housekeeper)
                 }
@@ -63,6 +61,12 @@ struct RunnerDirectoryEditorSection: View {
                 .padding(.top, 12)
             }
         }
+        .modifier(HousekeeperDeleteConfirmation(
+            target: $deleteTarget,
+            appSettings: appSettings,
+            workSession: workSession,
+            strings: strings
+        ) { _ in feedback.fire(.drop) })
     }
 
     private func staffRow(_ housekeeper: Housekeeper) -> some View {
@@ -82,7 +86,7 @@ struct RunnerDirectoryEditorSection: View {
                 editorTarget = .existing(housekeeper.id)
                 draftName = housekeeper.displayName
                 draftPalette = housekeeper.palette
-                confirmDeleteID = nil
+                deleteTarget = nil
                 editorError = nil
                 feedback.fire(.open)
             } label: {
@@ -90,14 +94,15 @@ struct RunnerDirectoryEditorSection: View {
                     .font(.system(size: 14, weight: .heavy, design: .rounded))
                     .foregroundStyle(Color(hex: 0xEEF5F0))
                     .padding(.horizontal, 12)
-                    .frame(height: 34)
+                    .frame(minHeight: 44)
                     .background(RunnerTheme.secondary)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(strings.edit): \(housekeeper.displayName)")
 
             Button {
-                confirmDeleteID = housekeeper.id
+                deleteTarget = housekeeper
                 editorTarget = nil
                 editorError = nil
                 feedback.fire(.warning)
@@ -106,11 +111,12 @@ struct RunnerDirectoryEditorSection: View {
                     .font(.system(size: 14, weight: .heavy, design: .rounded))
                     .foregroundStyle(Color(hex: 0xEEF5F0))
                     .padding(.horizontal, 12)
-                    .frame(height: 34)
+                    .frame(minHeight: 44)
                     .background(Color(red: 170.0 / 255.0, green: 40.0 / 255.0, blue: 40.0 / 255.0).opacity(0.55))
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(strings.remove): \(housekeeper.displayName)")
         }
         .frame(minHeight: 50)
         .overlay(alignment: .bottom) {
@@ -136,7 +142,7 @@ struct RunnerDirectoryEditorSection: View {
                         .stroke(RunnerTheme.line, lineWidth: 1)
                 }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 8), count: 5), alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], alignment: .leading, spacing: 8) {
                 ForEach(HousekeeperPalette.allCases) { palette in
                     Button {
                         draftPalette = palette
@@ -156,8 +162,12 @@ struct RunnerDirectoryEditorSection: View {
                             }
                             .scaleEffect(poppedPalette == palette ? 1.2 : 1.0)
                             .animation(.spring(response: 0.24, dampingFraction: 0.55), value: poppedPalette == palette)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(palette.rawValue.capitalized)
+                    .accessibilityAddTraits(draftPalette == palette ? .isSelected : [])
                 }
             }
 
@@ -176,7 +186,7 @@ struct RunnerDirectoryEditorSection: View {
                         .font(.system(size: 15, weight: .heavy, design: .rounded))
                         .foregroundStyle(Color(hex: 0xEEF5F0))
                         .frame(maxWidth: .infinity)
-                        .frame(height: 42)
+                        .frame(minHeight: 44)
                         .background(RunnerTheme.secondary)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
@@ -189,59 +199,12 @@ struct RunnerDirectoryEditorSection: View {
                         .font(.system(size: 15, weight: .heavy, design: .rounded))
                         .foregroundStyle(RunnerTheme.darkOnCTA)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 42)
+                        .frame(minHeight: 44)
                         .background(RunnerTheme.cta)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
-        }
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
-        }
-    }
-
-    private func deleteConfirmationCard(for housekeeper: Housekeeper) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(strings.removeConfirm(name: housekeeper.displayName))
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-            Text(strings.removeNote)
-                .font(.system(size: 14, weight: .medium, design: .rounded))
-                .foregroundStyle(Color(hex: 0x9FC3AD))
-
-            HStack(spacing: 8) {
-                Button {
-                    confirmDeleteID = nil
-                } label: {
-                    Text(strings.cancel)
-                        .font(.system(size: 15, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Color(hex: 0xEEF5F0))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .background(RunnerTheme.secondary)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    appSettings.removeHousekeeper(id: housekeeper.id)
-                    workSession.removeHousekeeperAssignments(housekeeperID: housekeeper.id)
-                    confirmDeleteID = nil
-                    feedback.fire(.drop)
-                } label: {
-                    Text(strings.remove)
-                        .font(.system(size: 15, weight: .heavy, design: .rounded))
-                        .foregroundStyle(RunnerTheme.darkOnCTA)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .background(RunnerTheme.cta)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 4)
         }
         .padding(.vertical, 10)
         .overlay(alignment: .bottom) {
@@ -253,7 +216,7 @@ struct RunnerDirectoryEditorSection: View {
         editorTarget = .creating
         draftName = ""
         draftPalette = HousekeeperPalette.allCases[appSettings.housekeepers.count % HousekeeperPalette.allCases.count]
-        confirmDeleteID = nil
+        deleteTarget = nil
         editorError = nil
         feedback.fire(.open)
     }

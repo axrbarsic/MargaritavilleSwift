@@ -3,6 +3,7 @@ import Foundation
 
 extension AppSettingsStore {
     func resetToDefaults() {
+        // The active hotel and work directories are data, not display preferences.
         appBackgroundMode = .matrixRain
         brooklynSurfaceStyle = .donorExact
         resetBrooklynAppearance()
@@ -37,14 +38,10 @@ extension AppSettingsStore {
         developerVIPJellySpeed = 0.75
         developerVIPHDREnabled = false
         developerStatusHDRPulseEnabled = false
-        selectedHotelID = nil
         runnerSoundEnabled = true
         runnerHapticsEnabled = true
         runnerDepthEnabled = false
         runnerHDREnabled = true
-        removedHousekeeperIDs = []
-        housekeepers = MargaritavilleHousekeeperCatalog.defaultHousekeepers
-        cartConsumableCatalog = CartConsumableCatalog.defaultCatalog
     }
 
     func resetBrooklynAppearance() {

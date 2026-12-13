@@ -11,6 +11,7 @@ struct WorkSetupScreen: View {
 
     @State private var selectedCartNumber = 1
     @State private var isSettingsPresented = false
+    @State private var pendingChange: WorkSetupConfirmation?
     @State private var selectionFlashGeneration = 0
     @State private var selectionFlashEvents: [RoomID: RoomSelectionHDRFlashEvent] = [:]
     @State private var cleanerSearchDismissGeneration = 0
@@ -111,6 +112,22 @@ struct WorkSetupScreen: View {
             }
             .padding(.top, 18)
         }
+        .confirmationDialog(
+            pendingChange?.title ?? "",
+            isPresented: Binding(
+                get: { pendingChange != nil },
+                set: { if !$0 { pendingChange = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingChange
+        ) { change in
+            Button(change.isTransfer ? "Передать" : "Убрать из смены", role: change.isTransfer ? nil : .destructive) {
+                commit(change)
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: { change in
+            Text(confirmationMessage(for: change))
+        }
         .sheet(isPresented: $isSettingsPresented) {
             SettingsScreen(
                 workSession: workSession,
@@ -141,12 +158,53 @@ struct WorkSetupScreen: View {
     }
 
     private func toggleRoom(cartNumber: Int, room: RoomID) {
-        let wasSelected = workSession.selectedRooms(forCart: cartNumber).contains(room)
+        if let owner = workSession.selection.roomOwnerCart(room) {
+            if owner != cartNumber {
+                pendingChange = .transfer(room: room, source: owner, destination: cartNumber)
+                return
+            }
+            if workSession.room(id: room)?.hasWorkToPreserve == true {
+                pendingChange = .removeRoom(room: room, cart: cartNumber)
+                return
+            }
+        }
         playRoomSelectionFeedback(cartNumber: cartNumber, room: room)
         let result = workSession.toggleRoomSelection(cartNumber: cartNumber, room: room)
         let isSelected = workSession.selectedRooms(forCart: cartNumber).contains(room)
-        guard !wasSelected, result == .changed, isSelected else { return }
+        guard result == .changed, isSelected else { return }
         recordSelectionFlash(cartNumber: cartNumber, room: room)
+    }
+
+    private func confirmationMessage(for change: WorkSetupConfirmation) -> String {
+        func name(_ cart: Int) -> String {
+            housekeeper(forCart: cart)?.displayName ?? "Тележка \(cart)"
+        }
+        switch change {
+        case let .transfer(_, source, destination):
+            return "\(name(source)) → \(name(destination)). Статус, время, VIP, заметки и вложения сохранятся."
+        case .removeRoom:
+            return "Данные номера исчезнут из смены. Для переноса нажми «Отмена», затем выбери этот номер у другого сотрудника."
+        case let .removeCart(cart):
+            return "\(name(cart)): назначения и данные тележки исчезнут из смены. Сначала передай нужные номера другим сотрудникам."
+        }
+    }
+
+    private func commit(_ change: WorkSetupConfirmation) {
+        switch change {
+        case let .transfer(room, source, destination):
+            guard workSession.transferRoom(room, from: source, to: destination) == .changed else {
+                feedback.invalid()
+                return
+            }
+            feedback.confirm()
+            recordSelectionFlash(cartNumber: destination, room: room)
+        case let .removeRoom(room, cart):
+            guard workSession.selection.roomOwnerCart(room) == cart,
+                  workSession.toggleRoomSelection(cartNumber: cart, room: room) == .changed else { return }
+            feedback.deselect()
+        case let .removeCart(cart):
+            performRemoval(cart)
+        }
     }
 
     private func recordSelectionFlash(cartNumber: Int, room: RoomID) {
@@ -265,6 +323,14 @@ struct WorkSetupScreen: View {
     }
 
     private func removeWorkItem(_ cartNumber: Int) {
+        if workSession.cart(id: cartNumber)?.hasAssignmentsOrWork == true {
+            pendingChange = .removeCart(cartNumber)
+            return
+        }
+        performRemoval(cartNumber)
+    }
+
+    private func performRemoval(_ cartNumber: Int) {
         guard workSession.selectedCartNumbers.contains(cartNumber) else { return }
         feedback.deselect()
         workSession.toggleCartSelection(cartNumber)

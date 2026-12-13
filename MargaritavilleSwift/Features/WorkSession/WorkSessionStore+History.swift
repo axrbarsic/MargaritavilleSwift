@@ -9,7 +9,8 @@ extension WorkSessionStore {
         happenedAt: Date = Date()
     ) {
         let snapshot = WorkSessionHistorySnapshot(
-            carts: historySnapshotCarts(roomID: roomID, cartID: cartID, kind: kind),
+            carts: historySnapshotCarts(roomID: roomID, cartID: cartID, kind: kind)
+                .map { $0.historyPreview },
             counts: counts
         )
         let entry = WorkSessionHistoryEntry(
@@ -42,5 +43,25 @@ extension WorkSessionStore {
         default:
             return []
         }
+    }
+}
+
+private extension CartSection {
+    /// The timeline is a visual preview, not a second copy of notes or media.
+    /// Existing snapshots and the current, recoverable work session are untouched.
+    var historyPreview: CartSection {
+        CartSection(
+            id: id,
+            building: building,
+            rooms: rooms.map { source in
+                var preview = source
+                preview.textNote = nil
+                preview.textNoteUpdatedAt = nil
+                preview.voiceTranscript = nil
+                preview.voiceTranscriptUpdatedAt = nil
+                preview.mediaAttachments = nil
+                return preview
+            }
+        )
     }
 }

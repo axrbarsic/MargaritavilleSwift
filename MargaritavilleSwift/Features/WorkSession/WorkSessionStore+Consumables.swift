@@ -12,7 +12,7 @@ extension WorkSessionStore {
         mutateCart(cartId, history: { _, after, _ in
             (.cartConsumablesChanged, "Тележка \(after.id): добавлен расходник \(trimmed)")
         }) { cart in
-            var items = CartConsumableCatalog.merged(with: cart.consumables)
+            var items = cart.consumables ?? []
             items.append(
                 CartConsumableItem(
                     id: "custom_\(UUID().uuidString)",
@@ -45,29 +45,16 @@ extension WorkSessionStore {
         quantity: Int,
         cartId: CartSection.ID
     ) {
-        let fallbackTitle = title
         mutateCart(cartId, history: { _, after, _ in
-            let item = CartConsumableCatalog.merged(with: after.consumables).first { $0.id == itemID }
-            let displayTitle = item?.title ?? fallbackTitle ?? "Расходник"
-            return (.cartConsumablesChanged, "Тележка \(after.id): \(displayTitle) \(max(0, quantity))")
+            guard let item = after.consumables?.first(where: { $0.id == itemID }) else { return nil }
+            return (.cartConsumablesChanged, "Тележка \(after.id): \(item.title) \(item.quantity)")
         }) { cart in
-            let changedAt = Date()
-            var items = CartConsumableCatalog.merged(with: cart.consumables)
-            if items.firstIndex(where: { $0.id == itemID }) == nil,
-               let title = title?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !title.isEmpty {
-                items.append(CartConsumableItem(id: itemID, title: title, quantity: 0))
+            CartConsumableCatalog.editItem(itemID, title: title, in: &cart.consumables) { item, _ in
+                item.quantity = max(0, quantity)
+                if item.quantity == 0 {
+                    item.completedAt = nil
+                }
             }
-            guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
-            if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
-                items[index].title = title
-            }
-            items[index].quantity = max(0, quantity)
-            items[index].updatedAt = changedAt
-            if items[index].quantity == 0 {
-                items[index].completedAt = nil
-            }
-            cart.consumables = items
         }
     }
 
@@ -83,27 +70,14 @@ extension WorkSessionStore {
         title: String?,
         cartId: CartSection.ID
     ) {
-        let fallbackTitle = title
         mutateCart(cartId, history: { _, after, _ in
-            let item = CartConsumableCatalog.merged(with: after.consumables).first { $0.id == itemID }
-            let title = item?.title ?? fallbackTitle ?? "Расходник"
-            let suffix = item?.isCompleted == true ? "выполнено" : "снова в работе"
-            return (.cartConsumablesChanged, "Тележка \(after.id): \(title) \(suffix)")
+            guard let item = after.consumables?.first(where: { $0.id == itemID }) else { return nil }
+            let suffix = item.isCompleted ? "выполнено" : "снова в работе"
+            return (.cartConsumablesChanged, "Тележка \(after.id): \(item.title) \(suffix)")
         }) { cart in
-            let changedAt = Date()
-            var items = CartConsumableCatalog.merged(with: cart.consumables)
-            if items.firstIndex(where: { $0.id == itemID }) == nil,
-               let title = title?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !title.isEmpty {
-                items.append(CartConsumableItem(id: itemID, title: title, quantity: 0))
+            CartConsumableCatalog.editItem(itemID, title: title, in: &cart.consumables) { item, now in
+                item.completedAt = item.isCompleted ? nil : now
             }
-            guard let index = items.firstIndex(where: { $0.id == itemID }) else { return }
-            if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
-                items[index].title = title
-            }
-            items[index].completedAt = items[index].completedAt == nil ? changedAt : nil
-            items[index].updatedAt = changedAt
-            cart.consumables = items
         }
     }
 }

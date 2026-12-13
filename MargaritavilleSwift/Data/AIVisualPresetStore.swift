@@ -192,7 +192,7 @@ final class AIVisualPresetStore {
     }
 
     private static func persistentStoreURL(storeDirectory: URL? = nil) throws -> URL {
-        let applicationSupportURL = storeDirectory ?? AppStorageDirectory.applicationSupportSubdirectory()
+        let applicationSupportURL = try storeDirectory ?? AppStorageDirectory.preparedApplicationSupportSubdirectory()
         try FileManager.default.createDirectory(
             at: applicationSupportURL,
             withIntermediateDirectories: true

@@ -13,7 +13,7 @@ struct RoomPickButton: View {
 
     var body: some View {
         HoldActionTarget(
-            enabled: reservation == nil,
+            enabled: true,
             useLongPress: false,
             semanticLabel: "Комната \(room)",
             onActivate: onTap
@@ -22,7 +22,7 @@ struct RoomPickButton: View {
                 roomNumber
                 if let reservation {
                     VStack(spacing: 3) {
-                        Image(systemName: "lock.fill")
+                        Image(systemName: "arrow.left.arrow.right")
                             .font(.system(size: 11, weight: .black))
                         Text(reservation.displayName)
                             .font(.system(size: 9, weight: .black, design: .rounded))
@@ -51,7 +51,7 @@ struct RoomPickButton: View {
                     .stroke(stroke, lineWidth: selected ? 1.4 : 1)
             }
         }
-        .accessibilityHint(reservation == nil ? "" : "Комната уже закреплена за \(reservation?.displayName ?? "другой уборщицей").")
+        .accessibilityHint(reservation == nil ? "" : "Сейчас: \(reservation?.displayName ?? "другой сотрудник"). Нажми, чтобы подтвердить перенос.")
         .anchorPreference(key: WorkSetupRoomBoundsPreferenceKey.self, value: .bounds) {
             [room: $0]
         }
@@ -105,6 +105,25 @@ struct RoomPickButton: View {
         formatter.dateFormat = "h:mm a"
         return formatter
     }()
+}
+
+enum WorkSetupConfirmation {
+    case transfer(room: RoomID, source: Int, destination: Int)
+    case removeRoom(room: RoomID, cart: Int)
+    case removeCart(Int)
+
+    var title: String {
+        switch self {
+        case let .transfer(room, _, _): "Передать номер \(room)?"
+        case let .removeRoom(room, _): "Убрать номер \(room) из смены?"
+        case .removeCart: "Убрать сотрудника из смены?"
+        }
+    }
+
+    var isTransfer: Bool {
+        if case .transfer = self { return true }
+        return false
+    }
 }
 
 struct WorkSetupRoomNumberForeground: View {

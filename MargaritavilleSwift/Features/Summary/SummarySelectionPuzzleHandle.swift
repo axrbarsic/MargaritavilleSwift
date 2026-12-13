@@ -28,6 +28,7 @@ struct SummarySelectionPuzzleHandle: View {
                 PuzzlePiece(progress: normalized, systemName: "puzzlepiece.fill")
                     .frame(width: metrics.pieceSize, height: metrics.pieceSize)
                     .position(x: metrics.pieceCenterX(progress: normalized), y: metrics.centerY)
+                    .accessibilityHidden(true)
 
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(.black.opacity(0.08 + 0.07 * normalized))
@@ -46,10 +47,16 @@ struct SummarySelectionPuzzleHandle: View {
                     .frame(width: metrics.startZoneWidth + 18, height: metrics.height)
                     .contentShape(Rectangle())
                     .position(x: metrics.startZoneCenterX, y: metrics.centerY)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Открыть выбор комнат")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction(.default) {
+                        guard !committed else { return }
+                        onComplete()
+                    }
                     .gesture(dragGesture(metrics: metrics))
             }
         }
-        .accessibilityLabel("Открыть выбор комнат")
     }
 
     private func dragGesture(metrics: PuzzleTrackMetrics) -> some Gesture {

@@ -4,6 +4,7 @@ struct HousekeeperCatalogEditorSection: View {
     @Bindable var appSettings: AppSettingsStore
     @Bindable var workSession: WorkSessionStore
     @Environment(\.interactionFeedback) private var feedback
+    @State private var deleteTarget: Housekeeper?
     @State private var newName = ""
     @State private var message = "Имена идут из свежих листов; список можно менять под смену."
 
@@ -22,6 +23,15 @@ struct HousekeeperCatalogEditorSection: View {
                 housekeeperRow(housekeeper)
             }
         }
+        .modifier(HousekeeperDeleteConfirmation(
+            target: $deleteTarget,
+            appSettings: appSettings,
+            workSession: workSession,
+            strings: RunnerStrings(language: .ru)
+        ) { housekeeper in
+            feedback.deselect()
+            message = "\(housekeeper.displayName) удалена из справочника."
+        })
     }
 
     private var inputRow: some View {
@@ -44,6 +54,7 @@ struct HousekeeperCatalogEditorSection: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Добавить сотрудника")
         }
     }
 
@@ -61,13 +72,15 @@ struct HousekeeperCatalogEditorSection: View {
             } label: {
                 Circle()
                     .fill(housekeeper.palette.color)
-                    .frame(width: 38, height: 38)
+                    .frame(width: 44, height: 44)
                     .overlay {
                         Circle()
                             .stroke(.white.opacity(0.65), lineWidth: 1.2)
                     }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Цвет: \(housekeeper.displayName)")
+            .accessibilityValue(housekeeper.palette.rawValue.capitalized)
 
             HousekeeperNameField(
                 housekeeper: housekeeper,
@@ -78,16 +91,17 @@ struct HousekeeperCatalogEditorSection: View {
             )
 
             Button {
-                removeHousekeeper(housekeeper)
+                deleteTarget = housekeeper
             } label: {
                 Image(systemName: "trash.fill")
                     .font(.system(size: 15, weight: .black))
-                    .frame(width: 42, height: 42)
+                    .frame(width: 44, height: 44)
                     .foregroundStyle(.white.opacity(0.82))
                     .background(Color.red.opacity(0.24))
                     .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Удалить: \(housekeeper.displayName)")
         }
         .padding(10)
         .background(OceanKeyTheme.surface.opacity(0.84))
@@ -108,12 +122,46 @@ struct HousekeeperCatalogEditorSection: View {
             message = "Напиши имя перед добавлением."
         }
     }
+}
 
-    private func removeHousekeeper(_ housekeeper: Housekeeper) {
-        feedback.deselect()
-        appSettings.removeHousekeeper(id: housekeeper.id)
-        workSession.removeHousekeeperAssignments(housekeeperID: housekeeper.id)
-        message = "\(housekeeper.displayName) удалена из списка."
+// Both editors share one alert and revalidate against live assignments on commit.
+struct HousekeeperDeleteConfirmation: ViewModifier {
+    @Binding var target: Housekeeper?
+    let appSettings: AppSettingsStore
+    let workSession: WorkSessionStore
+    let strings: RunnerStrings
+    let onDeleted: (Housekeeper) -> Void
+    @Environment(RunnerStore.self) private var runnerStore: RunnerStore?
+
+    func body(content: Content) -> some View {
+        let blocked = target.flatMap { reason(for: $0.id) }
+        return content.alert(
+            blocked == nil ? strings.removeConfirm(name: target?.displayName ?? "") : (target?.displayName ?? ""),
+            isPresented: Binding(get: { target != nil }, set: { if !$0 { target = nil } }),
+            presenting: target
+        ) { person in
+            if blocked == nil {
+                Button(strings.remove, role: .destructive) {
+                    guard reason(for: person.id) == nil else { return }
+                    appSettings.removeHousekeeper(id: person.id)
+                    onDeleted(person)
+                }
+            }
+            Button(blocked == nil ? strings.cancel : strings.close, role: .cancel) {}
+        } message: { _ in
+            Text(blocked ?? strings.removeNote)
+        }
+    }
+
+    private func reason(for id: HousekeeperID) -> String? {
+        guard workSession.hasLoadedInitialSnapshot, workSession.loadFailure == nil,
+              let runnerStore, !runnerStore.isLoading, !runnerStore.storageReadFailed,
+              !runnerStore.storageWriteFailed, appSettings.housekeeper(id: id) != nil
+        else { return strings.removeUnavailable }
+        if workSession.selection.cartHousekeeperIDs.values.contains(id) { return strings.removeHouseman }
+        if runnerStore.snapshot.entries.contains(where: { $0.id == id }) { return strings.removeRunner }
+        if appSettings.housekeepers.count < 2 { return strings.removeLast }
+        return nil
     }
 }
 

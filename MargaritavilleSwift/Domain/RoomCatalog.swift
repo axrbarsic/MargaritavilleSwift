@@ -55,6 +55,13 @@ enum RoomCatalog {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// New identifiers are three digits with an optional letter. Do not use this
+    /// stricter input rule to reject existing saved rooms during selection/removal.
+    static func isValidNewRoomID(_ value: RoomID) -> Bool {
+        guard (3...4).contains(value.utf8.count), let parsed = parseRoomID(value) else { return false }
+        return (100...999).contains(parsed.number) && value == "\(parsed.number)\(parsed.suffix)"
+    }
+
     static func compareRoomIDs(_ left: RoomID, _ right: RoomID) -> Bool {
         compareRoomIDOrder(left, right) == .orderedAscending
     }
@@ -204,20 +211,17 @@ enum RoomCatalog {
     }
 
     private static func parseRoomID(_ value: RoomID) -> (number: Int, suffix: String)? {
-        var number = 0
         var suffixStart = value.startIndex
-        var sawDigit = false
 
         while suffixStart < value.endIndex {
             let scalar = value[suffixStart].unicodeScalars
             guard scalar.count == 1, let ascii = scalar.first?.value else { return nil }
             guard ascii >= 48, ascii <= 57 else { break }
-            sawDigit = true
-            number = number * 10 + Int(ascii - 48)
             suffixStart = value.index(after: suffixStart)
         }
 
-        guard sawDigit else { return nil }
+        guard suffixStart != value.startIndex,
+              let number = Int(value[..<suffixStart]) else { return nil }
 
         var suffixIndex = suffixStart
         while suffixIndex < value.endIndex {

@@ -50,8 +50,11 @@ final class CameraBackgroundSession: NSObject, AVCaptureVideoDataOutputSampleBuf
         Task {
             guard await Self.requestAccessIfNeeded() else { return }
             sessionQueue.async { [self] in
+                // За время диалога доступа экран мог исчезнуть, а отложенный
+                // stop уже отработать. Не запускаем сессию для старого экрана.
+                guard locked({ self.target === target }) else { return }
                 configureIfNeeded()
-                guard isConfigured, !session.isRunning else { return }
+                guard isConfigured, !session.isRunning, locked({ self.target === target }) else { return }
                 session.startRunning()
             }
         }
